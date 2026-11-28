@@ -35,7 +35,7 @@ class ImportManager @Inject constructor(
      */
     suspend fun enqueueSpotifyImport(metadata: SpotifyMetadata): String = withContext(Dispatchers.IO) {
         val batchId = UUID.randomUUID().toString()
-        val isCollection = metadata.type != SpotifyEntityType.TRACK
+        val isCollection = metadata.type != SpotifyEntityType.TRACK || metadata.tracks.size > 1
         val isYouTubeSource = YouTubeAudioResolver.isYouTubeUrl(metadata.originalUrl) ||
             metadata.id.startsWith("ytpl_") ||
             metadata.id.startsWith("yt_")
@@ -59,7 +59,8 @@ class ImportManager @Inject constructor(
                 audioTagger.downloadCoverImage(metadata.coverUrl, coverFile)
             }
 
-            val coverUri = if (hasCover) Uri.fromFile(coverFile).toString() else metadata.coverUrl.ifBlank { null }
+            val coverUri = (if (hasCover) Uri.fromFile(coverFile).toString() else metadata.coverUrl.ifBlank { null })
+                ?: existingPlaylist?.coverImagePath
 
             playlistDao.upsertPlaylist(
                 PlaylistEntity(
@@ -67,11 +68,12 @@ class ImportManager @Inject constructor(
                     spotifyPlaylistId = metadata.id,
                     name = metadata.title,
                     description = metadata.subtitle.ifBlank {
-                        if (isYouTubeSource) "Imported from YouTube" else "Imported from Spotify"
+                        existingPlaylist?.description?.takeIf { it.isNotBlank() }
+                            ?: if (isYouTubeSource) "Imported from YouTube" else "Imported from Spotify"
                     },
                     coverImagePath = coverUri,
                     source = if (isYouTubeSource) PlaylistSource.YOUTUBE_IMPORT else PlaylistSource.SPOTIFY_IMPORT,
-                    spotifyUrl = metadata.originalUrl,
+                    spotifyUrl = metadata.originalUrl.ifBlank { existingPlaylist?.spotifyUrl.orEmpty() },
                     createdAt = existingPlaylist?.createdAt ?: System.currentTimeMillis(),
                     updatedAt = System.currentTimeMillis()
                 )
@@ -82,8 +84,9 @@ class ImportManager @Inject constructor(
         val existingJobs = mutableListOf<DownloadJobEntity>()
 
         for (track in metadata.tracks) {
-            val existingTrack = (track.trackId.takeIf { it.isNotBlank() }?.let { trackDao.getBySpotifyId(it) })
-                ?: trackDao.findByArtistAndTitle(track.artist, track.title)
+            val existingTrack = (track.trackId.takeIf { it.isNotBlank() }?.let { id ->
+                trackDao.getBySpotifyId(id) ?: trackDao.getTrackById(id)
+            }) ?: trackDao.findByArtistAndTitle(track.artist, track.title)
 
             val jobId = "${batchId}_${track.index}_${track.trackId.ifBlank { UUID.randomUUID().toString() }}"
 

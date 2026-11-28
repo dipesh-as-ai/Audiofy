@@ -50,6 +50,7 @@ import com.audiofy.app.data.local.DownloadJobEntity
 import com.audiofy.app.data.local.PlaylistWithCount
 import com.audiofy.app.data.local.TrackEntity
 import com.audiofy.app.data.model.AlbumSummary
+import com.audiofy.app.data.model.PlaylistSource
 import com.audiofy.app.ui.components.ArtworkImage
 import com.audiofy.app.ui.components.DeleteTracksConfirmDialog
 import com.audiofy.app.ui.components.MultiSelectActionBar
@@ -301,8 +302,9 @@ fun HomeScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val sourceLabel = if (pl.playlist.source == PlaylistSource.YOUTUBE_IMPORT) "YouTube" else "Spotify"
                             Text(
-                                text = "${pl.trackCount} songs • Spotify",
+                                text = "${pl.trackCount} songs • $sourceLabel",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = PurpleSoft,
                                 maxLines = 1

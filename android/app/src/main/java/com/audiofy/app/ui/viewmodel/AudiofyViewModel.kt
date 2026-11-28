@@ -395,7 +395,12 @@ class AudiofyViewModel @Inject constructor(
             }.onSuccess {
                 _spotifyPreview.value = SpotifyPreviewState.Idle
                 _spotifyUrlInput.value = ""
-                _uiMessages.tryEmit("Importing \"${metadata.title}\" (${metadata.tracks.size} tracks)")
+                val msg = if (metadata.type != com.audiofy.app.data.model.SpotifyEntityType.TRACK || metadata.tracks.size > 1) {
+                    "Created playlist \"${metadata.title}\" (${metadata.tracks.size} tracks) & downloading..."
+                } else {
+                    "Downloading \"${metadata.title}\"..."
+                }
+                _uiMessages.tryEmit(msg)
             }.onFailure { err ->
                 _uiMessages.tryEmit("Import failed: ${err.message}")
             }

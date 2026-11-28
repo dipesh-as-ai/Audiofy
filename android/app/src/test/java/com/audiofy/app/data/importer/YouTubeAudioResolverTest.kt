@@ -364,4 +364,51 @@ class YouTubeAudioResolverTest {
         assertEquals("Nightcore Mix", mapped.title)
         assertEquals("MixCreator • 42 tracks", mapped.subtitle)
     }
+
+    @Test
+    fun `mapPlaylistStreamItems normalizes urls preserves order and deduplicates`() {
+        val s1 = StreamInfoItem(
+            0,
+            "https://www.youtube.com/watch?v=cNBjBfH8E1k&list=PLabc&index=1",
+            "Track One",
+            StreamType.VIDEO_STREAM
+        ).apply {
+            uploaderName = "Artist One"
+            duration = 200L
+        }
+        val dupS1 = StreamInfoItem(
+            0,
+            "https://youtu.be/cNBjBfH8E1k",
+            "Track One Duplicate",
+            StreamType.VIDEO_STREAM
+        ).apply {
+            uploaderName = "Artist One"
+            duration = 200L
+        }
+        val s2 = StreamInfoItem(
+            0,
+            "https://www.youtube.com/watch?v=RelPbLF_DMA&list=PLabc&index=2",
+            "Track Two",
+            StreamType.VIDEO_STREAM
+        ).apply {
+            duration = 180L
+        }
+
+        val mapped = resolver.mapPlaylistStreamItems(
+            items = listOf(s1, dupS1, s2),
+            fallbackArtist = "Playlist Owner",
+            fallbackCover = "https://example.com/pl.jpg"
+        )
+
+        assertEquals(2, mapped.size)
+        assertEquals(1, mapped[0].index)
+        assertEquals("yt_cNBjBfH8E1k", mapped[0].trackId)
+        assertEquals("https://www.youtube.com/watch?v=cNBjBfH8E1k", mapped[0].trackUrl)
+        assertEquals("Artist One", mapped[0].artist)
+
+        assertEquals(2, mapped[1].index)
+        assertEquals("yt_RelPbLF_DMA", mapped[1].trackId)
+        assertEquals("https://www.youtube.com/watch?v=RelPbLF_DMA", mapped[1].trackUrl)
+        assertEquals("Playlist Owner", mapped[1].artist)
+    }
 }

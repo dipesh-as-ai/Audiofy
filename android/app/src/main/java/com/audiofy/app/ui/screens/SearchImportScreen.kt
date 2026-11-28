@@ -29,8 +29,6 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
@@ -192,51 +190,7 @@ fun SearchImportScreen(
                     }
                 }
             }
-
-            // Mode Filter Chips: Spotify | YouTube | Local
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(SearchEngineMode.entries) { m ->
-                    val selected = searchEngineMode == m
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onSearchEngineModeChange(m) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = when (m) {
-                                    SearchEngineMode.SPOTIFY -> Icons.Rounded.GraphicEq
-                                    SearchEngineMode.YOUTUBE -> Icons.Rounded.PlayCircle
-                                    SearchEngineMode.LOCAL -> Icons.Rounded.Folder
-                                },
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = when (m) {
-                                    SearchEngineMode.SPOTIFY -> "Spotify Search & Link"
-                                    SearchEngineMode.YOUTUBE -> "YouTube Search & Link"
-                                    SearchEngineMode.LOCAL -> "Local Library"
-                                },
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PurplePrimary,
-                            selectedLabelColor = TextPrimary,
-                            selectedLeadingIconColor = TextPrimary,
-                            containerColor = ObsidianSurfaceElevated,
-                            labelColor = TextSecondary,
-                            iconColor = PurpleSoft
-                        ),
-                        shape = CircleShape
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(4.dp))
         }
 
         if (activeDownloads.isNotEmpty()) {
@@ -527,7 +481,7 @@ fun SearchImportScreen(
                             ) {
                                 Icon(Icons.Rounded.Search, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Search / Extract", color = TextPrimary, fontWeight = FontWeight.Bold)
+                                Text("Search", color = TextPrimary, fontWeight = FontWeight.Bold)
                             }
 
                             OutlinedButton(

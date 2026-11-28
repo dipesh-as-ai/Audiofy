@@ -436,24 +436,25 @@ class YouTubeAudioResolver @Inject constructor(
         val info = PlaylistInfo.getInfo(ServiceList.YouTube, cleanUrl)
         val cover = info.thumbnails.maxByOrNull { it.width }?.url.orEmpty()
         val id = extractPlaylistId(cleanUrl) ?: cleanUrl.hashCode().toString()
-        val tracks = info.relatedItems.filterIsInstance<StreamInfoItem>().mapIndexed { idx, item ->
-            val durMs = item.duration.coerceAtLeast(0L) * 1000L
-            val vidId = extractVideoId(item.url)
-            val thumb = item.thumbnails.maxByOrNull { it.width }?.url
-                ?: vidId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
-                ?: cover
-            SpotifyTrackMeta(
-                index = idx + 1,
-                title = item.name,
-                artist = item.uploaderName.orEmpty().ifBlank { info.uploaderName.orEmpty().ifBlank { "YouTube" } },
-                durationMs = durMs,
-                durationStr = SpotifyEmbedClient.formatDuration(durMs),
-                uri = item.url,
-                trackId = vidId?.let { "yt_$it" } ?: "yt_$idx",
-                trackUrl = item.url,
-                coverUrl = thumb
-            )
+        val rawItems = info.relatedItems.filterIsInstance<StreamInfoItem>().toMutableList()
+        var nextPage = if (info.hasNextPage()) info.nextPage else null
+        var pageCount = 0
+        while (nextPage != null && rawItems.size < MAX_PLAYLIST_ITEMS && pageCount < MAX_PLAYLIST_PAGES) {
+            val page = runCatching {
+                PlaylistInfo.getMoreItems(ServiceList.YouTube, cleanUrl, nextPage)
+            }.getOrNull() ?: break
+            val moreItems = page.items.orEmpty().filterIsInstance<StreamInfoItem>()
+            if (moreItems.isEmpty()) break
+            rawItems.addAll(moreItems)
+            pageCount++
+            nextPage = if (page.hasNextPage()) page.nextPage else null
         }
+
+        val tracks = mapPlaylistStreamItems(
+            items = rawItems.take(MAX_PLAYLIST_ITEMS),
+            fallbackArtist = info.uploaderName.orEmpty().ifBlank { "YouTube" },
+            fallbackCover = cover
+        )
         return SpotifyMetadata(
             type = SpotifyEntityType.PLAYLIST,
             id = "ytpl_$id",
@@ -464,6 +465,38 @@ class YouTubeAudioResolver @Inject constructor(
             originalUrl = cleanUrl,
             mayBeCappedAt100 = false
         )
+    }
+
+    internal fun mapPlaylistStreamItems(
+        items: List<StreamInfoItem>,
+        fallbackArtist: String,
+        fallbackCover: String
+    ): List<SpotifyTrackMeta> {
+        val seenIds = LinkedHashSet<String>(items.size)
+        val mapped = ArrayList<SpotifyTrackMeta>(items.size)
+        for (item in items) {
+            val normalizedUrl = normalizeVideoUrl(item.url)
+            val vidId = extractVideoId(normalizedUrl)
+            val trackId = vidId?.let { "yt_$it" } ?: "yt_${normalizedUrl.hashCode()}"
+            if (!seenIds.add(trackId)) continue
+
+            val durMs = item.duration.coerceAtLeast(0L) * 1000L
+            val thumb = item.thumbnails.maxByOrNull { it.width }?.url
+                ?: vidId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+                ?: fallbackCover
+            mapped += SpotifyTrackMeta(
+                index = mapped.size + 1,
+                title = item.name,
+                artist = item.uploaderName.orEmpty().ifBlank { fallbackArtist },
+                durationMs = durMs,
+                durationStr = SpotifyEmbedClient.formatDuration(durMs),
+                uri = normalizedUrl,
+                trackId = trackId,
+                trackUrl = normalizedUrl,
+                coverUrl = thumb
+            )
+        }
+        return mapped
     }
 
     internal fun selectPreferredStream(info: StreamInfo, fallbackTitle: String): ResolvedStream? =
@@ -799,6 +832,8 @@ class YouTubeAudioResolver @Inject constructor(
     }
 
     companion object {
+        private const val MAX_PLAYLIST_ITEMS = 500
+        private const val MAX_PLAYLIST_PAGES = 10
         private val WEBMA_OR_OPUS_FORMATS = setOf(
             MediaFormat.WEBMA,
             MediaFormat.WEBMA_OPUS,

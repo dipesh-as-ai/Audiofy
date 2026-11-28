@@ -33,8 +33,9 @@ class DownloadProcessor @Inject constructor(
         var tempFile: File? = null
         try {
             // 1. Check cache/dedup first
-            val existing = (job.spotifyTrackId.takeIf { it.isNotBlank() }?.let { trackDao.getBySpotifyId(it) })
-                ?: trackDao.findByArtistAndTitle(job.artist, job.title)
+            val existing = (job.spotifyTrackId.takeIf { it.isNotBlank() }?.let { id ->
+                trackDao.getBySpotifyId(id) ?: trackDao.getTrackById(id)
+            }) ?: trackDao.findByArtistAndTitle(job.artist, job.title)
             if (existing != null) {
                 job.playlistId?.let { plId ->
                     playlistDao.addTrackToPlaylist(plId, existing.trackId, job.trackNumber - 1)

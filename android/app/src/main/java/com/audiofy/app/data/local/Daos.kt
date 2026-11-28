@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.TypeConverter
+import androidx.room.Upsert
 import com.audiofy.app.data.model.DownloadStatus
 import com.audiofy.app.data.model.PlaylistSource
 import com.audiofy.app.data.model.TrackSource
@@ -71,10 +72,10 @@ interface TrackDao {
     @Query("SELECT * FROM tracks")
     suspend fun getAllOnce(): List<TrackEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertTrack(track: TrackEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertTracks(tracks: List<TrackEntity>)
 
     @Query("UPDATE tracks SET isFavorite = :favorite WHERE trackId = :trackId")
@@ -140,7 +141,7 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists WHERE playlistId = :playlistId LIMIT 1")
     suspend fun getPlaylistById(playlistId: String): PlaylistEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertPlaylist(playlist: PlaylistEntity)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
