@@ -102,4 +102,20 @@ class YouTubeAudioResolverTest {
         assertEquals("mp4", resolved.formatSuffix)
         assertTrue(resolved.isMp4Fallback)
     }
+
+    @Test
+    fun `youtube url normalization and playlist detection match youtube extractor`() {
+        val watchWithList = "https://www.youtube.com/watch?v=cNBjBfH8E1k&list=RDcNBjBfH8E1k&start_radio=1"
+        assertTrue(YouTubeAudioResolver.isYouTubeUrl(watchWithList))
+        assertFalse(YouTubeAudioResolver.isYouTubePlaylistUrl(watchWithList))
+        assertEquals("https://www.youtube.com/watch?v=cNBjBfH8E1k", YouTubeAudioResolver.normalizeVideoUrl(watchWithList))
+        assertEquals("RDcNBjBfH8E1k", YouTubeAudioResolver.extractPlaylistId(watchWithList))
+
+        val shortUrl = "https://youtu.be/cNBjBfH8E1k?si=test"
+        assertEquals("https://www.youtube.com/watch?v=cNBjBfH8E1k", YouTubeAudioResolver.normalizeVideoUrl(shortUrl))
+
+        val playlistUrl = "https://www.youtube.com/playlist?list=PL1234567890"
+        assertTrue(YouTubeAudioResolver.isYouTubePlaylistUrl(playlistUrl))
+        assertEquals("PL1234567890", YouTubeAudioResolver.extractPlaylistId(playlistUrl))
+    }
 }

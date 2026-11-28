@@ -11,6 +11,7 @@ import com.audiofy.app.data.model.DownloadStatus
 import com.audiofy.app.data.model.PlaylistSource
 import com.audiofy.app.data.model.SpotifyEntityType
 import com.audiofy.app.data.model.SpotifyMetadata
+import com.audiofy.app.data.model.SpotifyTrackMeta
 import com.audiofy.app.data.storage.MediaStoreWriter
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +92,7 @@ class ImportManager @Inject constructor(
                     durationMs = track.durationMs,
                     trackNumber = track.index,
                     coverUrl = track.coverUrl.ifBlank { metadata.coverUrl },
+                    sourceUrl = track.trackUrl.ifBlank { track.uri },
                     status = DownloadStatus.CACHED,
                     progressPercent = 100,
                     outputFilePath = existingTrack.filePath
@@ -107,6 +109,7 @@ class ImportManager @Inject constructor(
                     durationMs = track.durationMs,
                     trackNumber = track.index,
                     coverUrl = track.coverUrl.ifBlank { metadata.coverUrl },
+                    sourceUrl = track.trackUrl.ifBlank { track.uri },
                     status = DownloadStatus.QUEUED,
                     progressPercent = 0
                 )
@@ -120,6 +123,38 @@ class ImportManager @Inject constructor(
         }
 
         batchId
+    }
+
+    suspend fun enqueueSingleTrack(
+        title: String,
+        artist: String,
+        trackId: String,
+        durationMs: Long,
+        coverUrl: String,
+        sourceUrl: String
+    ): String {
+        val meta = SpotifyMetadata(
+            type = SpotifyEntityType.TRACK,
+            id = trackId.ifBlank { UUID.randomUUID().toString() },
+            title = title,
+            subtitle = artist,
+            coverUrl = coverUrl,
+            tracks = listOf(
+                SpotifyTrackMeta(
+                    index = 1,
+                    title = title,
+                    artist = artist,
+                    durationMs = durationMs,
+                    durationStr = SpotifyEmbedClient.formatDuration(durationMs),
+                    uri = sourceUrl,
+                    trackId = trackId,
+                    trackUrl = sourceUrl,
+                    coverUrl = coverUrl
+                )
+            ),
+            originalUrl = sourceUrl
+        )
+        return enqueueSpotifyImport(meta)
     }
 
     suspend fun retryJob(jobId: String) = withContext(Dispatchers.IO) {

@@ -119,6 +119,7 @@ data class DownloadJobEntity(
     val durationMs: Long = 0L,
     val trackNumber: Int = 1,
     val coverUrl: String = "",
+    val sourceUrl: String = "",
     val status: DownloadStatus = DownloadStatus.QUEUED,
     val progressPercent: Int = 0,
     val errorMessage: String? = null,

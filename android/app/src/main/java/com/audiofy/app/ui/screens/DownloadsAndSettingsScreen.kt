@@ -31,6 +31,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -38,6 +40,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -233,9 +239,12 @@ fun SettingsScreen(
     onMinDurationChange: (Int) -> Unit,
     onExcludeVoiceChange: (Boolean) -> Unit,
     onConcurrencyChange: (Int) -> Unit,
+    onSaveSpotifyCredentials: (String, String) -> Unit,
     onRescanNow: () -> Unit,
     onBack: () -> Unit
 ) {
+    var clientIdInput by remember(settings.spotifyClientId) { mutableStateOf(settings.spotifyClientId) }
+    var clientSecretInput by remember(settings.spotifyClientSecret) { mutableStateOf(settings.spotifyClientSecret) }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -338,13 +347,13 @@ fun SettingsScreen(
                     "Concurrent track downloads: ${settings.maxConcurrentDownloads}",
                     style = MaterialTheme.typography.titleMedium
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf(1, 2, 3).forEach { count ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(2, 3, 4, 5).forEach { count ->
                         val selected = settings.maxConcurrentDownloads == count
                         FilterChip(
                             selected = selected,
                             onClick = { onConcurrencyChange(count) },
-                            label = { Text("$count workers") },
+                            label = { Text("$count") },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = PurplePrimary,
                                 selectedLabelColor = TextPrimary,
@@ -391,6 +400,58 @@ fun SettingsScreen(
                     ) {
                         Text("Allow Unrestricted Background Activity", color = TextPrimary, fontWeight = FontWeight.Bold)
                     }
+                }
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianSurface)
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Spotify Direct Search API (Optional)", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Add a free Spotify Developer Client ID & Secret (developer.spotify.com) for instant native Spotify Search. Without keys, Audiofy uses built-in Music Catalog Search & Spotify Web Explorer.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = clientIdInput,
+                    onValueChange = { clientIdInput = it },
+                    label = { Text("Spotify Client ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = PurplePrimary,
+                        unfocusedBorderColor = ObsidianBorder,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
+                    )
+                )
+                OutlinedTextField(
+                    value = clientSecretInput,
+                    onValueChange = { clientSecretInput = it },
+                    label = { Text("Spotify Client Secret") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = PurplePrimary,
+                        unfocusedBorderColor = ObsidianBorder,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
+                    )
+                )
+                Button(
+                    onClick = { onSaveSpotifyCredentials(clientIdInput, clientSecretInput) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                ) {
+                    Text("Save Spotify API Keys", color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
             }
         }

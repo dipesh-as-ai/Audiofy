@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
@@ -58,19 +58,24 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.audiofy.app.data.importer.SpotifyEmbedClient
+import com.audiofy.app.data.importer.YouTubeAudioResolver
 import com.audiofy.app.data.local.TrackEntity
 import com.audiofy.app.data.model.LibraryFilter
 import com.audiofy.app.ui.components.AddToPlaylistDialog
 import com.audiofy.app.ui.components.CreatePlaylistDialog
 import com.audiofy.app.ui.components.MiniPlayerBar
 import com.audiofy.app.ui.screens.CollectionDetailScreen
+import com.audiofy.app.ui.screens.CollectionPreviewBottomSheet
 import com.audiofy.app.ui.screens.DownloadsScreen
+import com.audiofy.app.ui.screens.ExploreScreen
 import com.audiofy.app.ui.screens.HomeScreen
 import com.audiofy.app.ui.screens.LibraryScreen
 import com.audiofy.app.ui.screens.NowPlayingScreen
 import com.audiofy.app.ui.screens.PlaylistDetailScreen
 import com.audiofy.app.ui.screens.SearchImportScreen
 import com.audiofy.app.ui.screens.SettingsScreen
+import com.audiofy.app.ui.screens.SpotifyWebExplorerOverlay
+import com.audiofy.app.ui.screens.YouTubeExtractorBottomSheet
 import com.audiofy.app.ui.theme.AudiofyTheme
 import com.audiofy.app.ui.theme.ObsidianBg
 import com.audiofy.app.ui.theme.ObsidianSurface
@@ -122,7 +127,7 @@ class MainActivity : ComponentActivity() {
             else -> null
         } ?: return
 
-        if (SpotifyEmbedClient.isSpotifyUrl(candidate)) {
+        if (SpotifyEmbedClient.isSpotifyUrl(candidate) || YouTubeAudioResolver.isYouTubeUrl(candidate)) {
             pendingSharedSpotifyUrl.value = candidate
         }
     }
@@ -130,6 +135,7 @@ class MainActivity : ComponentActivity() {
 
 private object Routes {
     const val HOME = "home"
+    const val EXPLORE = "explore"
     const val IMPORT_SEARCH = "import_search"
     const val LIBRARY = "library"
     const val PLAYLIST_DETAIL = "playlist/{playlistId}"
@@ -258,6 +264,13 @@ fun AudiofyRoot(
     val searchResults by viewModel.filteredSearchTracks.collectAsStateWithLifecycle()
     val spotifyUrlInput by viewModel.spotifyUrlInput.collectAsStateWithLifecycle()
     val spotifyPreview by viewModel.spotifyPreview.collectAsStateWithLifecycle()
+    val exploreState by viewModel.exploreState.collectAsStateWithLifecycle()
+    val onlineSearchState by viewModel.onlineSearchState.collectAsStateWithLifecycle()
+    val collectionPreview by viewModel.collectionPreview.collectAsStateWithLifecycle()
+    val webExplorerUrl by viewModel.webExplorerUrl.collectAsStateWithLifecycle()
+    val showYouTubeExtractor by viewModel.showYouTubeExtractor.collectAsStateWithLifecycle()
+    val youtubeUrlInput by viewModel.youtubeUrlInput.collectAsStateWithLifecycle()
+    val youtubeExtractState by viewModel.youtubeExtractState.collectAsStateWithLifecycle()
 
     var nowPlayingExpanded by rememberSaveable { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
@@ -310,6 +323,25 @@ fun AudiofyRoot(
                             )
                         )
                         NavigationBarItem(
+                            selected = currentRoute == Routes.EXPLORE,
+                            onClick = {
+                                navController.navigate(Routes.EXPLORE) {
+                                    popUpTo(Routes.HOME) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(Icons.Rounded.Explore, contentDescription = "Explore") },
+                            label = { Text("Explore") },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = PurpleGlow,
+                                selectedTextColor = TextPrimary,
+                                indicatorColor = PurplePrimary.copy(alpha = 0.22f),
+                                unselectedIconColor = TextMuted,
+                                unselectedTextColor = TextMuted
+                            )
+                        )
+                        NavigationBarItem(
                             selected = currentRoute == Routes.IMPORT_SEARCH,
                             onClick = {
                                 navController.navigate(Routes.IMPORT_SEARCH) {
@@ -318,13 +350,8 @@ fun AudiofyRoot(
                                     restoreState = true
                                 }
                             },
-                            icon = {
-                                Icon(
-                                    if (activeDownloads.isNotEmpty()) Icons.Rounded.DownloadDone else Icons.Rounded.Search,
-                                    contentDescription = "Import & Search"
-                                )
-                            },
-                            label = { Text("Import") },
+                            icon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
+                            label = { Text("Search") },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = PurpleGlow,
                                 selectedTextColor = TextPrimary,
@@ -342,7 +369,7 @@ fun AudiofyRoot(
                                     restoreState = true
                                 }
                             },
-                            icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = "Your Library") },
+                            icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = "Library") },
                             label = { Text("Library") },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = PurpleGlow,
@@ -387,7 +414,6 @@ fun AudiofyRoot(
                             onAddToPlaylist = { trackForPlaylistDialog = it },
                             onOpenPlaylist = { navController.navigate(Routes.playlist(it)) },
                             onOpenAlbum = { navController.navigate(Routes.collection("album", it)) },
-                            onOpenImportTab = { navController.navigate(Routes.IMPORT_SEARCH) },
                             onOpenDownloadedTab = {
                                 viewModel.setLibraryFilter(LibraryFilter.DOWNLOADED)
                                 navController.navigate(Routes.LIBRARY)
@@ -397,8 +423,34 @@ fun AudiofyRoot(
                         )
                     }
 
+                    composable(Routes.EXPLORE) {
+                        ExploreScreen(
+                            state = exploreState,
+                            downloadedTracks = downloadedTracks,
+                            activeDownloads = activeDownloads,
+                            onLoadExplore = viewModel::loadExplore,
+                            onOpenSpotifyWebExplorer = { viewModel.openSpotifyWebExplorer(null) },
+                            onOpenCollectionPreview = { url -> viewModel.openCollectionPreview(url, isSpotify = true) },
+                            onDownloadChartTrack = viewModel::downloadChartTrack,
+                            onPlayTrack = viewModel::playTrack
+                        )
+                    }
+
                     composable(Routes.IMPORT_SEARCH) {
                         SearchImportScreen(
+                            onlineSearchState = onlineSearchState,
+                            hasSpotifyApiKeys = scannerSettings.hasSpotifyApiCredentials,
+                            onOnlineQueryChange = viewModel::updateOnlineQuery,
+                            onPerformOnlineSearch = viewModel::performOnlineSearch,
+                            onOpenYouTubeExtractor = { query ->
+                                val prefill = if (YouTubeAudioResolver.isYouTubeUrl(query)) query else ""
+                                viewModel.openYouTubeExtractor(prefill)
+                            },
+                            onDownloadOnlineTrack = viewModel::downloadOnlineTrack,
+                            onOpenOnlineCollection = { item ->
+                                viewModel.openCollectionPreview(item.sourceUrl, isSpotify = item.isSpotifyNative)
+                            },
+                            downloadedTracks = downloadedTracks,
                             spotifyUrlInput = spotifyUrlInput,
                             onSpotifyUrlChange = viewModel::updateSpotifyUrlInput,
                             onFetchPreview = viewModel::fetchSpotifyPreview,
@@ -530,6 +582,7 @@ fun AudiofyRoot(
                             onMinDurationChange = viewModel::setMinDurationSeconds,
                             onExcludeVoiceChange = viewModel::setExcludeVoiceClips,
                             onConcurrencyChange = viewModel::setMaxConcurrentDownloads,
+                            onSaveSpotifyCredentials = viewModel::setSpotifyCredentials,
                             onRescanNow = viewModel::rescanStorage,
                             onBack = { navController.popBackStack() }
                         )
@@ -561,7 +614,34 @@ fun AudiofyRoot(
                 onEqualizerPreset = viewModel::useEqualizerPreset
             )
         }
+
+        val activeWebUrl = webExplorerUrl
+        if (activeWebUrl != null) {
+            SpotifyWebExplorerOverlay(
+                initialUrl = activeWebUrl,
+                onClose = viewModel::closeSpotifyWebExplorer,
+                onImportSpotifyUrl = viewModel::importFromWebExplorer
+            )
+        }
     }
+
+    CollectionPreviewBottomSheet(
+        previewState = collectionPreview,
+        onDismiss = viewModel::dismissCollectionPreview,
+        onImportAll = viewModel::importFromCollectionPreview,
+        onDownloadSingleTrack = { track, _ -> viewModel.downloadPreviewSingleTrack(track) }
+    )
+
+    YouTubeExtractorBottomSheet(
+        visible = showYouTubeExtractor,
+        urlInput = youtubeUrlInput,
+        extractState = youtubeExtractState,
+        onUrlChange = viewModel::updateYouTubeUrlInput,
+        onExtract = viewModel::extractYouTubeLink,
+        onDownloadSong = viewModel::downloadExtractedYouTubeSong,
+        onLoadPlaylist = viewModel::loadPlaylistFromYouTubeSong,
+        onDismiss = viewModel::closeYouTubeExtractor
+    )
 
     if (showCreatePlaylistDialog) {
         CreatePlaylistDialog(

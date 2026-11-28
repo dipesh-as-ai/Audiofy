@@ -79,7 +79,7 @@ class AudiofyDownloadService : Service() {
                     if (queued.isEmpty()) break
 
                     totalBatchCount += queued.size
-                    val concurrency = preferences.settings.value.maxConcurrentDownloads.coerceIn(1, 3)
+                    val concurrency = preferences.settings.value.maxConcurrentDownloads.coerceIn(1, 5)
                     val semaphore = Semaphore(concurrency)
 
                     queued.map { job ->

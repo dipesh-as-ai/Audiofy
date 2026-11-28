@@ -42,13 +42,27 @@ class DownloadProcessor @Inject constructor(
                 return
             }
 
-            // 2. Resolve best M4A stream, or fallback to highest progressive MP4
+            // 2. Resolve directly if sourceUrl is already a YouTube watch link, else search M4A -> MP4
             downloadDao.updateProgress(job.jobId, DownloadStatus.RESOLVING, 5)
-            val resolved = youtubeResolver.resolveBestAudioOrMp4Stream(
-                title = job.title,
-                artist = job.artist,
-                expectedDurationMs = job.durationMs
-            )
+            val resolved = if (YouTubeAudioResolver.isYouTubeUrl(job.sourceUrl) &&
+                !YouTubeAudioResolver.isYouTubePlaylistUrl(job.sourceUrl)
+            ) {
+                runCatching {
+                    youtubeResolver.resolveDirectVideoStream(job.sourceUrl, job.title)
+                }.getOrElse {
+                    youtubeResolver.resolveBestAudioOrMp4Stream(
+                        title = job.title,
+                        artist = job.artist,
+                        expectedDurationMs = job.durationMs
+                    )
+                }
+            } else {
+                youtubeResolver.resolveBestAudioOrMp4Stream(
+                    title = job.title,
+                    artist = job.artist,
+                    expectedDurationMs = job.durationMs
+                )
+            }
 
             val ext = resolved.formatSuffix.ifBlank { "m4a" }
             val currentTemp = File(context.cacheDir, "dl_${job.jobId}.$ext")

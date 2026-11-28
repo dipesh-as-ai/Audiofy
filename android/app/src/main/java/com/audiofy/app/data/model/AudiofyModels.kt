@@ -95,3 +95,72 @@ enum class SortOrder(val label: String) {
     MOST_PLAYED("Most Played"),
     DURATION_DESC("Duration")
 }
+
+data class ChartTrackItem(
+    val rank: Int,
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val spotifyUri: String,
+    val spotifyUrl: String,
+    val coverUrl: String
+)
+
+data class ChartAlbumItem(
+    val rank: Int,
+    val albumId: String,
+    val title: String,
+    val artist: String,
+    val spotifyUri: String,
+    val spotifyUrl: String,
+    val coverUrl: String
+)
+
+data class ChartArtistItem(
+    val rank: Int,
+    val artistId: String,
+    val name: String,
+    val spotifyUri: String,
+    val spotifyUrl: String,
+    val coverUrl: String
+)
+
+data class SpotifyChartsSnapshot(
+    val chartDate: String = "",
+    val topTracks: List<ChartTrackItem> = emptyList(),
+    val topAlbums: List<ChartAlbumItem> = emptyList(),
+    val topArtists: List<ChartArtistItem> = emptyList()
+)
+
+data class CuratedPlaylistCard(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val spotifyUrl: String,
+    val coverUrl: String = "",
+    val trackCount: Int = 0
+)
+
+enum class OnlineSearchSource {
+    SPOTIFY_API,
+    CATALOG_FALLBACK
+}
+
+data class OnlineSearchItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val coverUrl: String,
+    val entityType: SpotifyEntityType,
+    val durationMs: Long = 0L,
+    val sourceUrl: String,
+    val isSpotifyNative: Boolean = true,
+    val source: OnlineSearchSource = OnlineSearchSource.SPOTIFY_API
+)
+
+data class OnlineSearchResults(
+    val tracks: List<OnlineSearchItem> = emptyList(),
+    val playlists: List<OnlineSearchItem> = emptyList(),
+    val albums: List<OnlineSearchItem> = emptyList(),
+    val source: OnlineSearchSource = OnlineSearchSource.SPOTIFY_API
+)

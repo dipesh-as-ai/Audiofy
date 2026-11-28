@@ -154,7 +154,7 @@ class SpotifyEmbedClient @Inject constructor(
 
     private suspend fun enrichCoversViaOembed(tracks: List<SpotifyTrackMeta>): List<SpotifyTrackMeta> =
         coroutineScope {
-            val semaphore = Semaphore(8)
+            val semaphore = Semaphore(12)
             tracks.map { track ->
                 async(Dispatchers.IO) {
                     if (track.trackId.isBlank()) return@async track

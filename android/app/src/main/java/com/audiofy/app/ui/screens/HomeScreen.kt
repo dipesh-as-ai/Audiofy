@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -83,7 +82,6 @@ fun HomeScreen(
     onAddToPlaylist: (TrackEntity) -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
-    onOpenImportTab: () -> Unit,
     onOpenDownloadedTab: () -> Unit,
     onOpenDownloadsScreen: () -> Unit,
     onOpenSettings: () -> Unit
@@ -206,48 +204,6 @@ fun HomeScreen(
                             Text("Allow Audio Access", color = TextPrimary)
                         }
                     }
-                }
-            }
-        }
-
-        // Quick Spotify Import CTA Banner
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(PurpleDeep, ObsidianSurfaceElevated)
-                        )
-                    )
-                    .border(1.dp, PurplePrimary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                    .clickable(onClick = onOpenImportTab)
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(PurplePrimary),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.DownloadDone, null, tint = TextPrimary)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Import from Spotify",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "Paste any song, album, or playlist link to download directly",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PurpleBadgeText.copy(alpha = 0.85f)
-                    )
                 }
             }
         }

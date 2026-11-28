@@ -11,7 +11,7 @@ import androidx.room.TypeConverters
         PlaylistTrackCrossRef::class,
         DownloadJobEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(AudiofyTypeConverters::class)
