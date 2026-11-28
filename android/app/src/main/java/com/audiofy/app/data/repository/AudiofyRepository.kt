@@ -1,0 +1,124 @@
+package com.audiofy.app.data.repository
+
+import com.audiofy.app.data.local.DownloadDao
+import com.audiofy.app.data.local.DownloadJobEntity
+import com.audiofy.app.data.local.PlaylistDao
+import com.audiofy.app.data.local.PlaylistEntity
+import com.audiofy.app.data.local.PlaylistWithCount
+import com.audiofy.app.data.local.TrackDao
+import com.audiofy.app.data.local.TrackEntity
+import com.audiofy.app.data.model.AlbumSummary
+import com.audiofy.app.data.model.ArtistSummary
+import com.audiofy.app.data.model.FolderSummary
+import com.audiofy.app.data.model.PlaylistSource
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class AudiofyRepository @Inject constructor(
+    private val trackDao: TrackDao,
+    private val playlistDao: PlaylistDao,
+    private val downloadDao: DownloadDao
+) {
+    val allTracks: Flow<List<TrackEntity>> = trackDao.observeAllTracks()
+    val downloadedTracks: Flow<List<TrackEntity>> = trackDao.observeDownloadedTracks()
+    val localTracks: Flow<List<TrackEntity>> = trackDao.observeLocalTracks()
+    val favoriteTracks: Flow<List<TrackEntity>> = trackDao.observeFavoriteTracks()
+    val recentlyPlayed: Flow<List<TrackEntity>> = trackDao.observeRecentlyPlayed()
+    val mostPlayed: Flow<List<TrackEntity>> = trackDao.observeMostPlayed()
+
+    val allPlaylists: Flow<List<PlaylistWithCount>> = playlistDao.observePlaylistsWithCount()
+    val importedPlaylists: Flow<List<PlaylistWithCount>> = playlistDao.observeImportedPlaylists()
+
+    val allDownloadJobs: Flow<List<DownloadJobEntity>> = downloadDao.observeAllJobs()
+    val activeDownloadJobs: Flow<List<DownloadJobEntity>> = downloadDao.observeActiveJobs()
+
+    val albums: Flow<List<AlbumSummary>> = allTracks.map { tracks ->
+        tracks.groupBy { it.album.ifBlank { "Single / Unknown" } }
+            .map { (albumName, list) ->
+                AlbumSummary(
+                    albumName = albumName,
+                    artistName = list.firstOrNull()?.artist ?: "Unknown Artist",
+                    artworkUri = list.firstNotNullOfOrNull { it.artworkUri },
+                    trackCount = list.size,
+                    totalDurationMs = list.sumOf { it.durationMs }
+                )
+            }
+            .sortedBy { it.albumName.lowercase() }
+    }
+
+    val artists: Flow<List<ArtistSummary>> = allTracks.map { tracks ->
+        tracks.groupBy { it.artist.ifBlank { "Unknown Artist" } }
+            .map { (artistName, list) ->
+                ArtistSummary(
+                    artistName = artistName,
+                    artworkUri = list.firstNotNullOfOrNull { it.artworkUri },
+                    trackCount = list.size,
+                    albumCount = list.map { it.album }.distinct().size
+                )
+            }
+            .sortedBy { it.artistName.lowercase() }
+    }
+
+    val folders: Flow<List<FolderSummary>> = allTracks.map { tracks ->
+        tracks.groupBy { it.folderPath.ifBlank { it.folderName } }
+            .map { (path, list) ->
+                FolderSummary(
+                    folderPath = path,
+                    folderName = list.firstOrNull()?.folderName ?: "Music",
+                    trackCount = list.size,
+                    artworkUri = list.firstNotNullOfOrNull { it.artworkUri }
+                )
+            }
+            .sortedBy { it.folderName.lowercase() }
+    }
+
+    fun observePlaylist(playlistId: String): Flow<PlaylistEntity?> =
+        playlistDao.observePlaylist(playlistId)
+
+    fun observePlaylistTracks(playlistId: String): Flow<List<TrackEntity>> =
+        playlistDao.observeTracksForPlaylist(playlistId)
+
+    fun searchTracks(query: String): Flow<List<TrackEntity>> =
+        trackDao.searchTracks(query)
+
+    suspend fun toggleFavorite(trackId: String, currentlyFavorite: Boolean) {
+        trackDao.setFavorite(trackId, !currentlyFavorite)
+    }
+
+    suspend fun recordTrackPlayed(trackId: String) {
+        trackDao.recordPlay(trackId)
+    }
+
+    suspend fun createPlaylist(name: String, description: String = ""): String {
+        val id = "user_pl_${UUID.randomUUID()}"
+        playlistDao.upsertPlaylist(
+            PlaylistEntity(
+                playlistId = id,
+                name = name.trim().ifBlank { "My Playlist" },
+                description = description.trim(),
+                source = PlaylistSource.USER_CREATED
+            )
+        )
+        return id
+    }
+
+    suspend fun addTrackToPlaylist(playlistId: String, trackId: String) {
+        playlistDao.addTrackToPlaylist(playlistId, trackId)
+    }
+
+    suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
+        playlistDao.removeTrackFromPlaylist(playlistId, trackId)
+    }
+
+    suspend fun deletePlaylist(playlistId: String) {
+        playlistDao.deletePlaylist(playlistId)
+    }
+
+    suspend fun clearCompletedDownloads() {
+        downloadDao.clearCompleted()
+    }
+}

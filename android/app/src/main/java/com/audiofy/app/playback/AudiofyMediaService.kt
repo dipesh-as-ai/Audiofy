@@ -1,0 +1,153 @@
+package com.audiofy.app.playback
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaSession
+import com.audiofy.app.AudiofyApp
+import com.audiofy.app.MainActivity
+import com.audiofy.app.R
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+
+@AndroidEntryPoint
+class AudiofyMediaService : MediaLibraryService() {
+
+    @Inject
+    lateinit var equalizerManager: EqualizerManager
+
+    private var player: ExoPlayer? = null
+    private var mediaLibrarySession: MediaLibrarySession? = null
+
+    @OptIn(UnstableApi::class)
+    override fun onCreate() {
+        super.onCreate()
+
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setNotificationId(PLAYBACK_NOTIFICATION_ID)
+            .setChannelId(AudiofyApp.PLAYBACK_CHANNEL_ID)
+            .build()
+            .apply {
+                setSmallIcon(R.drawable.ic_launcher_foreground)
+            }
+        setMediaNotificationProvider(notificationProvider)
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+
+        val exoPlayer = ExoPlayer.Builder(this)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+
+        exoPlayer.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                equalizerManager.attachToSession(audioSessionId)
+            }
+        })
+        equalizerManager.attachToSession(exoPlayer.audioSessionId)
+        player = exoPlayer
+
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        mediaLibrarySession = MediaLibrarySession.Builder(
+            this,
+            exoPlayer,
+            object : MediaLibrarySession.Callback {
+                override fun onGetLibraryRoot(
+                    session: MediaLibrarySession,
+                    browser: MediaSession.ControllerInfo,
+                    params: LibraryParams?
+                ): ListenableFuture<LibraryResult<MediaItem>> {
+                    val rootItem = MediaItem.Builder()
+                        .setMediaId("audiofy_root")
+                        .build()
+                    return Futures.immediateFuture(LibraryResult.ofItem(rootItem, params))
+                }
+            }
+        )
+            .setSessionActivity(pendingIntent)
+            .build()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_START_FOREGROUND) {
+            val notif = buildInitialNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    PLAYBACK_NOTIFICATION_ID,
+                    notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(PLAYBACK_NOTIFICATION_ID, notif)
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun buildInitialNotification(): Notification {
+        val currentMeta = player?.currentMediaItem?.mediaMetadata
+        val title = currentMeta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "Audiofy"
+        val artist = currentMeta?.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Playing music in background"
+        return NotificationCompat.Builder(this, AudiofyApp.PLAYBACK_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(artist)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
+        mediaLibrarySession
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val currentPlayer = player
+        if (currentPlayer == null || (!currentPlayer.playWhenReady && !currentPlayer.isPlaying) || currentPlayer.mediaItemCount == 0) {
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        equalizerManager.release()
+        mediaLibrarySession?.run {
+            player.release()
+            release()
+            mediaLibrarySession = null
+        }
+        player = null
+        super.onDestroy()
+    }
+
+    companion object {
+        const val PLAYBACK_NOTIFICATION_ID = 1001
+        const val ACTION_START_FOREGROUND = "com.audiofy.app.ACTION_START_FOREGROUND"
+    }
+}

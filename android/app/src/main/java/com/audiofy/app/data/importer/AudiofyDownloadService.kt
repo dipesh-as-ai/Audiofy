@@ -1,0 +1,201 @@
+package com.audiofy.app.data.importer
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import com.audiofy.app.AudiofyApp
+import com.audiofy.app.MainActivity
+import com.audiofy.app.R
+import com.audiofy.app.data.local.AudiofyPreferences
+import com.audiofy.app.data.local.DownloadDao
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.atomic.AtomicInteger
+import javax.inject.Inject
+
+@AndroidEntryPoint
+class AudiofyDownloadService : Service() {
+
+    @Inject lateinit var downloadDao: DownloadDao
+    @Inject lateinit var downloadProcessor: DownloadProcessor
+    @Inject lateinit var preferences: AudiofyPreferences
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var drainJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        promoteToForeground(buildNotification(0, 0, "Preparing Spotify download..."))
+        acquireLocks()
+        ensureQueueDrainRunning()
+        return START_STICKY
+    }
+
+    private fun promoteToForeground(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun ensureQueueDrainRunning() {
+        if (drainJob?.isActive == true) return
+        drainJob = serviceScope.launch {
+            try {
+                // Recover any interrupted downloads if the process restarted
+                downloadDao.resetInterruptedJobs()
+
+                val completedCounter = AtomicInteger(0)
+                var totalBatchCount = 0
+
+                while (true) {
+                    val queued = downloadDao.getPendingQueuedJobs()
+                    if (queued.isEmpty()) break
+
+                    totalBatchCount += queued.size
+                    val concurrency = preferences.settings.value.maxConcurrentDownloads.coerceIn(1, 3)
+                    val semaphore = Semaphore(concurrency)
+
+                    queued.map { job ->
+                        async {
+                            semaphore.withPermit {
+                                updateNotification(
+                                    completed = completedCounter.get(),
+                                    total = totalBatchCount,
+                                    currentTitle = "${job.artist} - ${job.title}"
+                                )
+                                downloadProcessor.processJob(job, serviceScope)
+                                val done = completedCounter.incrementAndGet()
+                                updateNotification(
+                                    completed = done,
+                                    total = totalBatchCount,
+                                    currentTitle = job.title
+                                )
+                            }
+                        }
+                    }.awaitAll()
+                }
+            } finally {
+                releaseLocks()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+    }
+
+    private fun updateNotification(completed: Int, total: Int, currentTitle: String) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.notify(NOTIFICATION_ID, buildNotification(completed, total, currentTitle))
+    }
+
+    private fun buildNotification(completed: Int, total: Int, currentTitle: String): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            101,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val titleText = if (total > 0) {
+            "Importing Spotify Music ($completed/$total)"
+        } else {
+            "Importing Spotify Music"
+        }
+
+        return NotificationCompat.Builder(this, AudiofyApp.DOWNLOAD_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(titleText)
+            .setContentText(currentTitle)
+            .setContentIntent(pendingIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setProgress(total.coerceAtLeast(1), completed.coerceAtLeast(0), total == 0)
+            .build()
+    }
+
+    private fun acquireLocks() {
+        runCatching {
+            if (wakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Audiofy:DownloadWakeLock").apply {
+                    setReferenceCounted(false)
+                    acquire(60 * 60 * 1000L) // max 1h safety cap
+                }
+            }
+            if (wifiLock == null) {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                @Suppress("DEPRECATION")
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                wifiLock = wm.createWifiLock(mode, "Audiofy:DownloadWifiLock").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+        }
+    }
+
+    private fun releaseLocks() {
+        runCatching {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+            wakeLock = null
+        }
+        runCatching {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+            wifiLock = null
+        }
+    }
+
+    override fun onDestroy() {
+        drainJob?.cancel()
+        serviceScope.cancel()
+        releaseLocks()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val NOTIFICATION_ID = 2001
+
+        fun start(context: Context) {
+            val intent = Intent(context, AudiofyDownloadService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+    }
+}

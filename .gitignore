@@ -1,0 +1,22 @@
+# Android / Gradle build outputs & local config
+android/.gradle/
+android/build/
+android/*/build/
+android/local.properties
+android/.idea/
+*.iml
+*.hprof
+*.keystore
+*.jks
+.cxx/
+
+# Python / Scrapper caches & downloaded test songs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+Scrapper/songs/
+
+# OS / Editor
+.DS_Store
+Thumbs.db

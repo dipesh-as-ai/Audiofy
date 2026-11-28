@@ -1,0 +1,398 @@
+package com.audiofy.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.audiofy.app.data.local.DownloadJobEntity
+import com.audiofy.app.data.local.ScannerSettings
+import com.audiofy.app.data.model.DownloadStatus
+import com.audiofy.app.data.storage.ScanProgressState
+import com.audiofy.app.ui.components.ArtworkImage
+import com.audiofy.app.ui.theme.ObsidianBg
+import com.audiofy.app.ui.theme.ObsidianBorder
+import com.audiofy.app.ui.theme.ObsidianSurface
+import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
+import com.audiofy.app.ui.theme.PurpleBadgeText
+import com.audiofy.app.ui.theme.PurpleDeep
+import com.audiofy.app.ui.theme.PurpleGlow
+import com.audiofy.app.ui.theme.PurplePrimary
+import com.audiofy.app.ui.theme.PurpleSoft
+import com.audiofy.app.ui.theme.StatusCached
+import com.audiofy.app.ui.theme.StatusError
+import com.audiofy.app.ui.theme.TextPrimary
+import com.audiofy.app.ui.theme.TextSecondary
+
+@Composable
+fun DownloadsScreen(
+    jobs: List<DownloadJobEntity>,
+    isIgnoringBatteryOptimizations: Boolean,
+    onRequestBatteryUnrestricted: () -> Unit,
+    onBack: () -> Unit,
+    onRetryJob: (String) -> Unit,
+    onRetryAllFailed: () -> Unit,
+    onClearCompleted: () -> Unit
+) {
+    val hasFailed = jobs.any { it.status == DownloadStatus.FAILED }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBg)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+            }
+            Text("Spotify Downloads", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            if (hasFailed) {
+                TextButton(onClick = onRetryAllFailed) {
+                    Text("Retry Failed", color = PurpleGlow, fontWeight = FontWeight.Bold)
+                }
+            }
+            IconButton(onClick = onClearCompleted) {
+                Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear completed", tint = PurpleSoft)
+            }
+        }
+
+        if (!isIgnoringBatteryOptimizations) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(PurpleDeep.copy(alpha = 0.75f))
+                    .border(1.dp, PurplePrimary.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Keep Downloads Alive in Background",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary
+                    )
+                    Text(
+                        "Allow unrestricted battery so downloads & music never pause when minimized.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PurpleBadgeText
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = onRequestBatteryUnrestricted,
+                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                ) {
+                    Text("Allow", color = TextPrimary)
+                }
+            }
+        }
+
+        if (jobs.isEmpty()) {
+            Text(
+                text = "No download jobs yet. Import a Spotify song or playlist from the Import tab.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(16.dp)
+            )
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 140.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(jobs, key = { it.jobId }) { job ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ObsidianSurfaceElevated)
+                            .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ArtworkImage(
+                                uri = job.coverUrl,
+                                contentDescription = job.title,
+                                modifier = Modifier.size(48.dp),
+                                cornerRadius = 8.dp
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(job.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${job.artist} • ${job.playlistName}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            when (job.status) {
+                                DownloadStatus.COMPLETED -> Icon(Icons.Rounded.CheckCircle, null, tint = PurpleSoft)
+                                DownloadStatus.CACHED -> Icon(Icons.Rounded.CheckCircle, null, tint = StatusCached)
+                                DownloadStatus.FAILED -> IconButton(onClick = { onRetryJob(job.jobId) }) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "Retry", tint = StatusError)
+                                }
+                                else -> Text("${job.progressPercent}%", color = PurpleGlow, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+
+                        if (job.status in listOf(
+                                DownloadStatus.QUEUED,
+                                DownloadStatus.RESOLVING,
+                                DownloadStatus.DOWNLOADING,
+                                DownloadStatus.TAGGING
+                            )
+                        ) {
+                            Spacer(Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                progress = { (job.progressPercent / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = PurpleGlow,
+                                trackColor = ObsidianBorder
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = when (job.status) {
+                                    DownloadStatus.QUEUED -> "Queued..."
+                                    DownloadStatus.RESOLVING -> "Resolving audio stream..."
+                                    DownloadStatus.DOWNLOADING -> "Downloading M4A (${job.progressPercent}%)..."
+                                    DownloadStatus.TAGGING -> "Embedding cover art & tags..."
+                                    else -> ""
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PurpleSoft
+                            )
+                        }
+
+                        if (job.status == DownloadStatus.FAILED && !job.errorMessage.isNullOrBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.ErrorOutline, null, tint = StatusError, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(job.errorMessage, style = MaterialTheme.typography.bodySmall, color = StatusError, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { onRetryJob(job.jobId) }) {
+                                    Text("Retry", color = PurpleSoft)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    settings: ScannerSettings,
+    scanState: ScanProgressState,
+    isIgnoringBatteryOptimizations: Boolean,
+    onRequestBatteryUnrestricted: () -> Unit,
+    onMinDurationChange: (Int) -> Unit,
+    onExcludeVoiceChange: (Boolean) -> Unit,
+    onConcurrencyChange: (Int) -> Unit,
+    onRescanNow: () -> Unit,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBg),
+        contentPadding = PaddingValues(bottom = 140.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                }
+                Text("Settings & Storage", style = MaterialTheme.typography.headlineMedium)
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianSurface)
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text("Internal Storage Scanner", style = MaterialTheme.typography.titleLarge)
+
+                Column {
+                    Text(
+                        "Minimum track duration: ${settings.minDurationSeconds}s",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        "Ignores short UI sound effects and clips below this length.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = settings.minDurationSeconds.toFloat(),
+                        onValueChange = { onMinDurationChange(it.toInt()) },
+                        valueRange = 0f..60f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = PurpleGlow,
+                            activeTrackColor = PurplePrimary
+                        )
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Exclude Voice & Ringtone Folders", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Skips WhatsApp Voice Notes, Call Recordings, and Alarms.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Switch(
+                        checked = settings.excludeWhatsAppAndRecordings,
+                        onCheckedChange = onExcludeVoiceChange,
+                        colors = SwitchDefaults.colors(checkedThumbColor = TextPrimary, checkedTrackColor = PurplePrimary)
+                    )
+                }
+
+                Button(
+                    onClick = onRescanNow,
+                    enabled = !scanState.isScanning,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                ) {
+                    Text(
+                        text = if (scanState.isScanning) "Scanning Storage..." else "Rescan Internal Storage (${scanState.lastScanCount} tracks)",
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianSurface)
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Spotify Importer Engine", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Concurrent track downloads: ${settings.maxConcurrentDownloads}",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf(1, 2, 3).forEach { count ->
+                        val selected = settings.maxConcurrentDownloads == count
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onConcurrencyChange(count) },
+                            label = { Text("$count workers") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = PurplePrimary,
+                                selectedLabelColor = TextPrimary,
+                                containerColor = ObsidianSurfaceElevated,
+                                labelColor = TextSecondary
+                            )
+                        )
+                    }
+                }
+                Text(
+                    "Primary Format: M4A (Music/Audiofy/<Playlist>/) • Fallback: Highest MP4 (Download/Audiofy/<Playlist>/).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PurpleBadgeText
+                )
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianSurface)
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Background Playback & Downloads", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = if (isIgnoringBatteryOptimizations) {
+                        "Battery restriction: Unrestricted (Active in background)"
+                    } else {
+                        "Battery restriction: Optimized (OS may pause minimized downloads/audio)"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isIgnoringBatteryOptimizations) PurpleSoft else StatusError
+                )
+                if (!isIgnoringBatteryOptimizations) {
+                    Button(
+                        onClick = onRequestBatteryUnrestricted,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                    ) {
+                        Text("Allow Unrestricted Background Activity", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
