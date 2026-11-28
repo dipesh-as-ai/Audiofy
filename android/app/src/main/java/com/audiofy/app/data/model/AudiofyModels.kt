@@ -1,15 +1,18 @@
 package com.audiofy.app.data.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 enum class TrackSource {
     LOCAL_STORAGE,
-    SPOTIFY_IMPORT
+    SPOTIFY_IMPORT,
+    YOUTUBE_IMPORT
 }
 
 enum class PlaylistSource {
     USER_CREATED,
     SPOTIFY_IMPORT,
+    YOUTUBE_IMPORT,
     SMART_AUTO
 }
 
@@ -96,6 +99,7 @@ enum class SortOrder(val label: String) {
     DURATION_DESC("Duration")
 }
 
+@Immutable
 data class ChartTrackItem(
     val rank: Int,
     val trackId: String,
@@ -106,6 +110,7 @@ data class ChartTrackItem(
     val coverUrl: String
 )
 
+@Immutable
 data class ChartAlbumItem(
     val rank: Int,
     val albumId: String,
@@ -116,6 +121,7 @@ data class ChartAlbumItem(
     val coverUrl: String
 )
 
+@Immutable
 data class ChartArtistItem(
     val rank: Int,
     val artistId: String,
@@ -125,6 +131,7 @@ data class ChartArtistItem(
     val coverUrl: String
 )
 
+@Immutable
 data class SpotifyChartsSnapshot(
     val chartDate: String = "",
     val topTracks: List<ChartTrackItem> = emptyList(),
@@ -132,6 +139,7 @@ data class SpotifyChartsSnapshot(
     val topArtists: List<ChartArtistItem> = emptyList()
 )
 
+@Immutable
 data class CuratedPlaylistCard(
     val id: String,
     val title: String,
@@ -146,6 +154,7 @@ enum class OnlineSearchSource {
     CATALOG_FALLBACK
 }
 
+@Immutable
 data class OnlineSearchItem(
     val id: String,
     val title: String,
@@ -158,9 +167,56 @@ data class OnlineSearchItem(
     val source: OnlineSearchSource = OnlineSearchSource.SPOTIFY_API
 )
 
+@Immutable
 data class OnlineSearchResults(
     val tracks: List<OnlineSearchItem> = emptyList(),
     val playlists: List<OnlineSearchItem> = emptyList(),
     val albums: List<OnlineSearchItem> = emptyList(),
     val source: OnlineSearchSource = OnlineSearchSource.SPOTIFY_API
+)
+
+@Serializable
+@Immutable
+data class PreviewTrackRequest(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String = "Preview",
+    val coverUrl: String = "",
+    val durationMs: Long = 0L,
+    val sourceUrl: String = "",
+    val spotifyPreviewUrl: String = ""
+)
+
+@Immutable
+data class ExploreTrackHighlight(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val badgeLabel: String,
+    val subtitle: String,
+    val coverUrl: String = "",
+    val durationMs: Long = 0L,
+    val sourceUrl: String = "",
+    val rank: Int = 0
+)
+
+@Immutable
+data class MusicBlogPost(
+    val id: String,
+    val sourceName: String,
+    val headline: String,
+    val trackTitle: String,
+    val artistName: String,
+    val articleUrl: String,
+    val coverUrl: String = "",
+    val publishedLabel: String = ""
+)
+
+@Immutable
+data class ExploreDiscoveryBundle(
+    val mostPlayedOnSpotify: List<ExploreTrackHighlight> = emptyList(),
+    val allTimeFavorites: List<ExploreTrackHighlight> = emptyList(),
+    val underratedGems: List<ExploreTrackHighlight> = emptyList(),
+    val blogHighlights: List<MusicBlogPost> = emptyList()
 )

@@ -30,7 +30,7 @@ interface TrackDao {
     @Query("SELECT * FROM tracks ORDER BY dateAdded DESC")
     fun observeAllTracks(): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE source = 'SPOTIFY_IMPORT' ORDER BY dateAdded DESC")
+    @Query("SELECT * FROM tracks WHERE source IN ('SPOTIFY_IMPORT', 'YOUTUBE_IMPORT') ORDER BY dateAdded DESC")
     fun observeDownloadedTracks(): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM tracks WHERE source = 'LOCAL_STORAGE' ORDER BY title COLLATE NOCASE ASC")
@@ -114,7 +114,7 @@ interface PlaylistDao {
         FROM playlists p
         LEFT JOIN playlist_track_cross_ref pt ON p.playlistId = pt.playlistId
         LEFT JOIN tracks t ON pt.trackId = t.trackId
-        WHERE p.source = 'SPOTIFY_IMPORT'
+        WHERE p.source IN ('SPOTIFY_IMPORT', 'YOUTUBE_IMPORT')
         GROUP BY p.playlistId
         ORDER BY p.updatedAt DESC
         """
@@ -156,6 +156,16 @@ interface PlaylistDao {
         touchPlaylist(playlistId, System.currentTimeMillis())
     }
 
+    @Transaction
+    suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        var nextPos = getNextPosition(playlistId)
+        for (trackId in trackIds.distinct()) {
+            insertCrossRef(PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId, position = nextPos++))
+        }
+        touchPlaylist(playlistId, System.currentTimeMillis())
+    }
+
     @Query("UPDATE playlists SET updatedAt = :updatedAt WHERE playlistId = :playlistId")
     suspend fun touchPlaylist(playlistId: String, updatedAt: Long)
 
@@ -164,6 +174,9 @@ interface PlaylistDao {
 
     @Query("DELETE FROM playlist_track_cross_ref WHERE playlistId = :playlistId AND trackId = :trackId")
     suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String)
+
+    @Query("DELETE FROM playlist_track_cross_ref WHERE playlistId = :playlistId AND trackId IN (:trackIds)")
+    suspend fun removeTracksFromPlaylist(playlistId: String, trackIds: List<String>)
 
     @Query("DELETE FROM playlists WHERE playlistId = :playlistId")
     suspend fun deletePlaylist(playlistId: String)

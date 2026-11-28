@@ -170,7 +170,12 @@ class LocalMediaScanner @Inject constructor(
                     val folderName = parentDir?.name ?: relPath.trimEnd('/').substringAfterLast('/').ifBlank { "Music" }
 
                     val isAudiofyFolder = checkPath.contains("music/audiofy") || checkPath.contains("audiofy/")
-                    val source = existing?.source ?: if (isAudiofyFolder) TrackSource.SPOTIFY_IMPORT else TrackSource.LOCAL_STORAGE
+                    val isYouTubeFolder = checkPath.contains("youtube singles")
+                    val source = existing?.source ?: when {
+                        isYouTubeFolder -> TrackSource.YOUTUBE_IMPORT
+                        isAudiofyFolder -> TrackSource.SPOTIFY_IMPORT
+                        else -> TrackSource.LOCAL_STORAGE
+                    }
 
                     val folderCover = parentDir?.let { dir ->
                         val cover = File(dir, "cover.jpg")

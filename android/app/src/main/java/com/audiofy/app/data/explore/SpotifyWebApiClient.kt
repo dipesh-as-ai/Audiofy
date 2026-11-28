@@ -1,9 +1,12 @@
 package com.audiofy.app.data.explore
 
+import com.audiofy.app.data.importer.SpotifyEmbedClient
 import com.audiofy.app.data.model.OnlineSearchItem
 import com.audiofy.app.data.model.OnlineSearchResults
 import com.audiofy.app.data.model.OnlineSearchSource
 import com.audiofy.app.data.model.SpotifyEntityType
+import com.audiofy.app.data.model.SpotifyMetadata
+import com.audiofy.app.data.model.SpotifyTrackMeta
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -189,6 +192,138 @@ class SpotifyWebApiClient @Inject constructor(
         cachedCredentialsKey = credKey
         tokenExpiresAtMs = now + expiresInSec * 1000L
         return token
+    }
+
+    suspend fun fetchCollectionMetadata(
+        entityType: SpotifyEntityType,
+        entityId: String,
+        originalUrl: String,
+        clientId: String,
+        clientSecret: String
+    ): SpotifyMetadata = withContext(Dispatchers.IO) {
+        val token = getAccessToken(clientId.trim(), clientSecret.trim())
+        val endpoint = when (entityType) {
+            SpotifyEntityType.PLAYLIST -> "https://api.spotify.com/v1/playlists/$entityId"
+            SpotifyEntityType.ALBUM -> "https://api.spotify.com/v1/albums/$entityId"
+            SpotifyEntityType.TRACK -> "https://api.spotify.com/v1/tracks/$entityId"
+            SpotifyEntityType.ARTIST -> "https://api.spotify.com/v1/artists/$entityId/top-tracks?market=US"
+        }
+        val req = Request.Builder()
+            .url(endpoint)
+            .header("Authorization", "Bearer $token")
+            .build()
+
+        val body = httpClient.newCall(req).execute().use { resp ->
+            if (resp.code == 401) cachedToken = null
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("Spotify Web API returned HTTP ${resp.code}")
+            }
+            resp.body?.string().orEmpty()
+        }
+
+        val obj = json.parseToJsonElement(body).jsonObject
+        when (entityType) {
+            SpotifyEntityType.PLAYLIST -> {
+                val title = obj.str("name").orEmpty().ifBlank { "Spotify Playlist" }
+                val owner = obj["owner"]?.asObj()?.str("display_name").orEmpty()
+                val cover = obj["images"]?.asArr()?.firstOrNull()?.asObj()?.str("url").orEmpty()
+                val items = obj["tracks"]?.asObj()?.get("items")?.asArr().orEmpty()
+                val tracks = items.mapIndexedNotNull { idx, itemEl ->
+                    val tObj = itemEl.asObj()?.get("track")?.asObj() ?: return@mapIndexedNotNull null
+                    parseApiTrack(tObj, idx + 1, fallbackCover = cover)
+                }
+                SpotifyMetadata(
+                    type = SpotifyEntityType.PLAYLIST,
+                    id = entityId,
+                    title = title,
+                    subtitle = owner,
+                    coverUrl = cover,
+                    tracks = tracks,
+                    originalUrl = originalUrl,
+                    mayBeCappedAt100 = items.size >= 100
+                )
+            }
+            SpotifyEntityType.ALBUM -> {
+                val title = obj.str("name").orEmpty().ifBlank { "Spotify Album" }
+                val artistNames = obj["artists"]?.asArr()
+                    ?.mapNotNull { it.asObj()?.str("name") }?.joinToString(", ").orEmpty()
+                val cover = obj["images"]?.asArr()?.firstOrNull()?.asObj()?.str("url").orEmpty()
+                val items = obj["tracks"]?.asObj()?.get("items")?.asArr().orEmpty()
+                val tracks = items.mapIndexedNotNull { idx, itemEl ->
+                    val tObj = itemEl.asObj() ?: return@mapIndexedNotNull null
+                    parseApiTrack(tObj, idx + 1, fallbackCover = cover)
+                }
+                SpotifyMetadata(
+                    type = SpotifyEntityType.ALBUM,
+                    id = entityId,
+                    title = title,
+                    subtitle = artistNames,
+                    coverUrl = cover,
+                    tracks = tracks,
+                    originalUrl = originalUrl
+                )
+            }
+            SpotifyEntityType.TRACK -> {
+                val track = parseApiTrack(obj, 1, fallbackCover = "")
+                    ?: throw IllegalStateException("Track metadata missing")
+                SpotifyMetadata(
+                    type = SpotifyEntityType.TRACK,
+                    id = entityId,
+                    title = track.title,
+                    subtitle = track.artist,
+                    coverUrl = track.coverUrl,
+                    tracks = listOf(track),
+                    originalUrl = originalUrl
+                )
+            }
+            SpotifyEntityType.ARTIST -> {
+                val rawTracks = obj["tracks"]?.asArr().orEmpty()
+                val tracks = rawTracks.mapIndexedNotNull { idx, itemEl ->
+                    val tObj = itemEl.asObj() ?: return@mapIndexedNotNull null
+                    parseApiTrack(tObj, idx + 1, fallbackCover = "")
+                }
+                SpotifyMetadata(
+                    type = SpotifyEntityType.ARTIST,
+                    id = entityId,
+                    title = tracks.firstOrNull()?.artist ?: "Artist Top Tracks",
+                    subtitle = "Top Tracks",
+                    coverUrl = tracks.firstOrNull()?.coverUrl.orEmpty(),
+                    tracks = tracks,
+                    originalUrl = originalUrl
+                )
+            }
+        }
+    }
+
+    private fun parseApiTrack(obj: JsonObject, index: Int, fallbackCover: String): SpotifyTrackMeta? {
+        val id = obj.str("id").orEmpty()
+        val name = obj.str("name").orEmpty()
+        if (name.isBlank()) return null
+        val artists = obj["artists"]?.asArr()
+            ?.mapNotNull { it.asObj()?.str("name") }
+            ?.filter { it.isNotBlank() }
+            ?.joinToString(", ")
+            .orEmpty()
+            .ifBlank { "Unknown Artist" }
+        val albumCover = obj["album"]?.asObj()?.get("images")?.asArr()
+            ?.firstOrNull()?.asObj()?.str("url").orEmpty()
+            .ifBlank { fallbackCover }
+        val durationMs = obj.long("duration_ms") ?: 0L
+        val previewUrl = obj.str("preview_url").orEmpty()
+        val trackUrl = if (id.isNotBlank()) "https://open.spotify.com/track/$id" else ""
+        val uri = if (id.isNotBlank()) "spotify:track:$id" else ""
+        return SpotifyTrackMeta(
+            index = index,
+            title = name,
+            artist = artists,
+            durationMs = durationMs,
+            durationStr = SpotifyEmbedClient.formatDuration(durationMs),
+            uri = uri,
+            trackId = id,
+            trackUrl = trackUrl,
+            previewUrl = previewUrl,
+            coverUrl = albumCover
+        )
     }
 }
 

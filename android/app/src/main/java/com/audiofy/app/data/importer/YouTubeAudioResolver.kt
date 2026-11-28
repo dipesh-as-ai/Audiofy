@@ -6,6 +6,9 @@ import com.audiofy.app.data.model.OnlineSearchSource
 import com.audiofy.app.data.model.SpotifyEntityType
 import com.audiofy.app.data.model.SpotifyMetadata
 import com.audiofy.app.data.model.SpotifyTrackMeta
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.MediaFormat
@@ -91,7 +94,8 @@ sealed interface YouTubeExtractResult {
 
 @Singleton
 class YouTubeAudioResolver @Inject constructor(
-    private val httpClient: OkHttpClient
+    private val httpClient: OkHttpClient,
+    private val streamUrlCache: StreamUrlCache
 ) {
     private val initialized = AtomicBoolean(false)
 
@@ -131,11 +135,8 @@ class YouTubeAudioResolver @Inject constructor(
             ?: throw IllegalStateException("No downloadable M4A/MP4 audio stream found for this video.")
 
         val videoId = info.id?.takeIf { it.isNotBlank() } ?: extractVideoId(watchUrl).orEmpty()
-        val bestThumb = if (videoId.isNotBlank()) {
-            "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-        } else {
-            info.thumbnails.maxByOrNull { it.width }?.url.orEmpty()
-        }
+        val bestThumb = info.thumbnails.maxByOrNull { it.width }?.url?.takeIf { it.isNotBlank() }
+            ?: if (videoId.isNotBlank()) "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" else ""
 
         val formatSummary = if (selected.isMp4Fallback) {
             "MP4 Fallback"
@@ -155,6 +156,33 @@ class YouTubeAudioResolver @Inject constructor(
             playlistId = playlistId,
             playlistUrl = playlistUrl
         )
+    }
+
+    /**
+     * Resolves an audio stream for online previewing (checking StreamUrlCache first)
+     * and caches it for instant subsequent downloading.
+     */
+    fun resolvePreviewStream(
+        trackId: String?,
+        title: String,
+        artist: String,
+        expectedDurationMs: Long,
+        directSourceUrl: String?
+    ): ResolvedStream {
+        val keys = StreamUrlCache.buildKeys(trackId, directSourceUrl, artist, title)
+        streamUrlCache.get(keys)?.let { return it }
+
+        val resolved = if (!directSourceUrl.isNullOrBlank() &&
+            isYouTubeUrl(directSourceUrl) &&
+            !isYouTubePlaylistUrl(directSourceUrl)
+        ) {
+            runCatching { resolveDirectVideoStream(directSourceUrl, title) }
+                .getOrElse { resolveBestAudioOrMp4Stream(title, artist, expectedDurationMs) }
+        } else {
+            resolveBestAudioOrMp4Stream(title, artist, expectedDurationMs)
+        }
+        streamUrlCache.put(keys, resolved)
+        return resolved
     }
 
     /**
@@ -231,93 +259,149 @@ class YouTubeAudioResolver @Inject constructor(
         )
     }
 
-    fun searchOnlineCatalog(query: String): OnlineSearchResults {
+    /**
+     * Dedicated YouTube Search (used by the YouTube tab):
+     * Queries standard YouTube VIDEOS and PLAYLISTS in parallel so remixes, Nightcore,
+     * slowed+reverb, and covers match YouTube directly without MUSIC_SONGS filtering.
+     */
+    suspend fun searchYouTube(query: String): OnlineSearchResults = coroutineScope {
         ensureInitialized()
         val trimmed = query.trim()
-        if (trimmed.isBlank()) return OnlineSearchResults(source = OnlineSearchSource.CATALOG_FALLBACK)
+        if (trimmed.isBlank()) return@coroutineScope OnlineSearchResults(source = OnlineSearchSource.CATALOG_FALLBACK)
 
-        val tracks = runCatching {
-            val ext = ServiceList.YouTube.getSearchExtractor(
-                trimmed,
-                listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS),
-                ""
-            )
-            ext.fetchPage()
-            val musicItems = ext.initialPage.items.filterIsInstance<StreamInfoItem>()
-            val pool = if (musicItems.isNotEmpty()) musicItems else {
+        val tracksDeferred = async(Dispatchers.IO) {
+            runCatching {
                 val vidExt = ServiceList.YouTube.getSearchExtractor(
-                    "$trimmed audio",
+                    trimmed,
                     listOf(YoutubeSearchQueryHandlerFactory.VIDEOS),
                     ""
                 )
                 vidExt.fetchPage()
-                vidExt.initialPage.items.filterIsInstance<StreamInfoItem>()
-            }
-            pool.take(15).map { item ->
-                val thumb = item.thumbnails.maxByOrNull { it.width }?.url.orEmpty()
-                OnlineSearchItem(
-                    id = item.url.substringAfterLast("v=").ifBlank { item.url.hashCode().toString() },
-                    title = item.name,
-                    subtitle = item.uploaderName.orEmpty().ifBlank { "Music Track" },
-                    coverUrl = thumb,
-                    entityType = SpotifyEntityType.TRACK,
-                    durationMs = (item.duration.coerceAtLeast(0L)) * 1000L,
-                    sourceUrl = item.url,
-                    isSpotifyNative = false,
-                    source = OnlineSearchSource.CATALOG_FALLBACK
-                )
-            }
-        }.getOrDefault(emptyList())
+                vidExt.initialPage.items
+                    .filterIsInstance<StreamInfoItem>()
+                    .take(20)
+                    .map { item -> mapStreamItemToSearchResult(item) }
+            }.getOrDefault(emptyList())
+        }
 
-        val playlists = runCatching {
-            val plExt = ServiceList.YouTube.getSearchExtractor(
-                trimmed,
-                listOf(YoutubeSearchQueryHandlerFactory.MUSIC_PLAYLISTS),
-                ""
-            )
-            plExt.fetchPage()
-            plExt.initialPage.items.filterIsInstance<PlaylistInfoItem>().take(10).map { item ->
-                val thumb = item.thumbnails.maxByOrNull { it.width }?.url.orEmpty()
-                val countLabel = if (item.streamCount > 0) " • ${item.streamCount} tracks" else ""
-                OnlineSearchItem(
-                    id = item.url.substringAfterLast("list=").ifBlank { item.url.hashCode().toString() },
-                    title = item.name,
-                    subtitle = "${item.uploaderName.orEmpty().ifBlank { "Playlist" }}$countLabel",
-                    coverUrl = thumb,
-                    entityType = SpotifyEntityType.PLAYLIST,
-                    sourceUrl = item.url,
-                    isSpotifyNative = false,
-                    source = OnlineSearchSource.CATALOG_FALLBACK
+        val playlistsDeferred = async(Dispatchers.IO) {
+            runCatching {
+                val ytPlExt = ServiceList.YouTube.getSearchExtractor(
+                    trimmed,
+                    listOf(YoutubeSearchQueryHandlerFactory.PLAYLISTS),
+                    ""
                 )
-            }
-        }.getOrDefault(emptyList())
+                ytPlExt.fetchPage()
+                ytPlExt.initialPage.items
+                    .filterIsInstance<PlaylistInfoItem>()
+                    .take(12)
+                    .map { item -> mapPlaylistItemToSearchResult(item, SpotifyEntityType.PLAYLIST) }
+            }.getOrDefault(emptyList())
+        }
 
-        val albums = runCatching {
-            val albExt = ServiceList.YouTube.getSearchExtractor(
-                trimmed,
-                listOf(YoutubeSearchQueryHandlerFactory.MUSIC_ALBUMS),
-                ""
-            )
-            albExt.fetchPage()
-            albExt.initialPage.items.filterIsInstance<PlaylistInfoItem>().take(10).map { item ->
-                val thumb = item.thumbnails.maxByOrNull { it.width }?.url.orEmpty()
-                OnlineSearchItem(
-                    id = item.url.substringAfterLast("list=").ifBlank { item.url.hashCode().toString() },
-                    title = item.name,
-                    subtitle = item.uploaderName.orEmpty().ifBlank { "Album" },
-                    coverUrl = thumb,
-                    entityType = SpotifyEntityType.ALBUM,
-                    sourceUrl = item.url,
-                    isSpotifyNative = false,
-                    source = OnlineSearchSource.CATALOG_FALLBACK
+        OnlineSearchResults(
+            tracks = tracksDeferred.await(),
+            playlists = playlistsDeferred.await(),
+            albums = emptyList(),
+            source = OnlineSearchSource.CATALOG_FALLBACK
+        )
+    }
+
+    /**
+     * Music Catalog Search (used as Spotify tab fallback when no Spotify Web API keys are set):
+     * Queries YouTube Music songs, playlists, and albums in parallel.
+     */
+    suspend fun searchMusicCatalog(query: String): OnlineSearchResults = coroutineScope {
+        ensureInitialized()
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return@coroutineScope OnlineSearchResults(source = OnlineSearchSource.CATALOG_FALLBACK)
+
+        val tracksDeferred = async(Dispatchers.IO) {
+            runCatching {
+                val ext = ServiceList.YouTube.getSearchExtractor(
+                    trimmed,
+                    listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS),
+                    ""
                 )
-            }
-        }.getOrDefault(emptyList())
+                ext.fetchPage()
+                ext.initialPage.items
+                    .filterIsInstance<StreamInfoItem>()
+                    .take(15)
+                    .map { item -> mapStreamItemToSearchResult(item) }
+            }.getOrDefault(emptyList())
+        }
 
-        return OnlineSearchResults(
-            tracks = tracks,
-            playlists = playlists,
-            albums = albums,
+        val playlistsDeferred = async(Dispatchers.IO) {
+            runCatching {
+                val plExt = ServiceList.YouTube.getSearchExtractor(
+                    trimmed,
+                    listOf(YoutubeSearchQueryHandlerFactory.MUSIC_PLAYLISTS),
+                    ""
+                )
+                plExt.fetchPage()
+                plExt.initialPage.items
+                    .filterIsInstance<PlaylistInfoItem>()
+                    .take(10)
+                    .map { item -> mapPlaylistItemToSearchResult(item, SpotifyEntityType.PLAYLIST) }
+            }.getOrDefault(emptyList())
+        }
+
+        val albumsDeferred = async(Dispatchers.IO) {
+            runCatching {
+                val albExt = ServiceList.YouTube.getSearchExtractor(
+                    trimmed,
+                    listOf(YoutubeSearchQueryHandlerFactory.MUSIC_ALBUMS),
+                    ""
+                )
+                albExt.fetchPage()
+                albExt.initialPage.items
+                    .filterIsInstance<PlaylistInfoItem>()
+                    .take(10)
+                    .map { item -> mapPlaylistItemToSearchResult(item, SpotifyEntityType.ALBUM) }
+            }.getOrDefault(emptyList())
+        }
+
+        OnlineSearchResults(
+            tracks = tracksDeferred.await(),
+            playlists = playlistsDeferred.await(),
+            albums = albumsDeferred.await(),
+            source = OnlineSearchSource.CATALOG_FALLBACK
+        )
+    }
+
+    internal fun mapStreamItemToSearchResult(item: StreamInfoItem): OnlineSearchItem {
+        val vidId = extractVideoId(item.url)
+        val thumb = item.thumbnails.maxByOrNull { it.width }?.url
+            ?: vidId?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+            .orEmpty()
+        return OnlineSearchItem(
+            id = vidId?.let { "yt_$it" } ?: "yt_${item.url.hashCode()}",
+            title = item.name,
+            subtitle = item.uploaderName.orEmpty().ifBlank { "YouTube" },
+            coverUrl = thumb,
+            entityType = SpotifyEntityType.TRACK,
+            durationMs = (item.duration.coerceAtLeast(0L)) * 1000L,
+            sourceUrl = normalizeVideoUrl(item.url),
+            isSpotifyNative = false,
+            source = OnlineSearchSource.CATALOG_FALLBACK
+        )
+    }
+
+    internal fun mapPlaylistItemToSearchResult(
+        item: PlaylistInfoItem,
+        type: SpotifyEntityType
+    ): OnlineSearchItem {
+        val thumb = item.thumbnails.maxByOrNull { it.width }?.url.orEmpty()
+        val countLabel = if (item.streamCount > 0) " • ${item.streamCount} tracks" else ""
+        val fallbackLabel = if (type == SpotifyEntityType.ALBUM) "Album" else "YouTube Playlist"
+        return OnlineSearchItem(
+            id = extractPlaylistId(item.url) ?: item.url.hashCode().toString(),
+            title = item.name,
+            subtitle = "${item.uploaderName.orEmpty().ifBlank { fallbackLabel }}$countLabel",
+            coverUrl = thumb,
+            entityType = type,
+            sourceUrl = item.url,
+            isSpotifyNative = false,
             source = OnlineSearchSource.CATALOG_FALLBACK
         )
     }

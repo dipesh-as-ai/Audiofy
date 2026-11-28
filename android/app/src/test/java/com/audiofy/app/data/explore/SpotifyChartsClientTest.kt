@@ -90,4 +90,11 @@ class SpotifyChartsClientTest {
         assertEquals(1, snapshot.topArtists.size)
         assertEquals("Drake", snapshot.topArtists[0].name)
     }
+
+    @Test
+    fun `curated presets exclude deprecated empty Viral 50 embed id`() {
+        val ids = SpotifyChartsClient.CURATED_PRESETS.map { it.id }
+        org.junit.Assert.assertFalse(ids.contains("37i9dQZEVXbLiRSasKsNU9"))
+        org.junit.Assert.assertTrue(ids.contains("37i9dQZF1DX4JAvHpjipBk"))
+    }
 }

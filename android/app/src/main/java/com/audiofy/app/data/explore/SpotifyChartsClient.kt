@@ -155,7 +155,10 @@ class SpotifyChartsClient @Inject constructor(
             async(Dispatchers.IO) {
                 semaphore.withPermit {
                     runCatching {
-                        val meta = spotifyEmbedClient.extractMetadata(preset.spotifyUrl)
+                        val meta = spotifyEmbedClient.extractMetadata(
+                            rawInput = preset.spotifyUrl,
+                            enrichTrackCovers = false
+                        )
                         preset.copy(
                             title = meta.title.ifBlank { preset.title },
                             coverUrl = meta.coverUrl,
@@ -184,10 +187,10 @@ class SpotifyChartsClient @Inject constructor(
                 spotifyUrl = "https://open.spotify.com/playlist/37i9dQZEVXbLZ52XmnySJg"
             ),
             CuratedPlaylistCard(
-                id = "37i9dQZEVXbLiRSasKsNU9",
-                title = "Viral 50 - Global",
-                subtitle = "Trending Worldwide",
-                spotifyUrl = "https://open.spotify.com/playlist/37i9dQZEVXbLiRSasKsNU9"
+                id = "37i9dQZF1DX4JAvHpjipBk",
+                title = "New Music Friday",
+                subtitle = "Latest Weekly Releases",
+                spotifyUrl = "https://open.spotify.com/playlist/37i9dQZF1DX4JAvHpjipBk"
             ),
             CuratedPlaylistCard(
                 id = "37i9dQZF1DXcBWIGoYBM5M",

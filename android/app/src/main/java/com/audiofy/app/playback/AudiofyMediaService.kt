@@ -7,6 +7,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -30,6 +31,9 @@ class AudiofyMediaService : MediaLibraryService() {
 
     @Inject
     lateinit var equalizerManager: EqualizerManager
+
+    @Inject
+    lateinit var playbackController: PlaybackController
 
     private var player: ExoPlayer? = null
     private var mediaLibrarySession: MediaLibrarySession? = null
@@ -109,7 +113,8 @@ class AudiofyMediaService : MediaLibraryService() {
                 startForeground(PLAYBACK_NOTIFICATION_ID, notif)
             }
         }
-        return super.onStartCommand(intent, flags, startId)
+        super.onStartCommand(intent, flags, startId)
+        return START_NOT_STICKY
     }
 
     private fun buildInitialNotification(): Notification {
@@ -130,9 +135,18 @@ class AudiofyMediaService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val currentPlayer = player
-        if (currentPlayer == null || (!currentPlayer.playWhenReady && !currentPlayer.isPlaying) || currentPlayer.mediaItemCount == 0) {
-            stopSelf()
-        }
+        val savedPos = currentPlayer?.currentPosition?.coerceAtLeast(0L)
+        playbackController.persistPlaybackSnapshot(
+            overridePositionMs = savedPos,
+            syncCommit = true
+        )
+        playbackController.onTaskRemovedStopPlayback()
+        currentPlayer?.playWhenReady = false
+        currentPlayer?.pause()
+        currentPlayer?.stop()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {

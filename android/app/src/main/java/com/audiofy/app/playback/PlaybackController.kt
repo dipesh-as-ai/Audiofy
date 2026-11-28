@@ -4,13 +4,17 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.audiofy.app.data.local.TrackEntity
+import com.audiofy.app.data.model.PreviewTrackRequest
+import com.audiofy.app.data.model.TrackSource
 import com.audiofy.app.data.repository.AudiofyRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -18,25 +22,33 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
+@Immutable
 data class PlaybackUiState(
     val currentTrack: TrackEntity? = null,
     val queue: List<TrackEntity> = emptyList(),
     val currentIndex: Int = -1,
     val isPlaying: Boolean = false,
-    val positionMs: Long = 0L,
-    val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
-    val sleepTimerRemainingMs: Long? = null
+    val sleepTimerRemainingMs: Long? = null,
+    val isPreviewMode: Boolean = false,
+    val isResolvingPreview: Boolean = false,
+    val previewRequest: PreviewTrackRequest? = null
 )
 
 @Singleton
@@ -46,16 +58,30 @@ class PlaybackController @Inject constructor(
     val equalizerManager: EqualizerManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var controller: MediaController? = null
     private var positionJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var lastRecordedTrackId: String? = null
+    private var lastSnapshotPersistMs: Long = 0L
     private var pendingPlayRequest: Triple<List<TrackEntity>, Int, Boolean>? = null
+
+    private val _previewReplayRequests = MutableSharedFlow<PreviewTrackRequest>(extraBufferCapacity = 1)
+    val previewReplayRequests: SharedFlow<PreviewTrackRequest> = _previewReplayRequests.asSharedFlow()
 
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
 
+    // Isolated position & duration flows so 400ms ticks don't recompose the entire app tree
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+    private val _durationMs = MutableStateFlow(0L)
+    val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
+
     init {
+        restoreSavedSnapshotIntoUi()
         connectToService()
     }
 
@@ -69,7 +95,11 @@ class PlaybackController @Inject constructor(
                     controller = mc
                     attachPlayerListener(mc)
                     startPositionTicker()
-                    syncStateFromExistingPlayer(mc)
+                    if (mc.mediaItemCount > 0) {
+                        syncStateFromExistingPlayer(mc)
+                    } else if (pendingPlayRequest == null) {
+                        prepareRestoredQueuePaused(mc)
+                    }
 
                     pendingPlayRequest?.let { (tracks, idx, shuffle) ->
                         pendingPlayRequest = null
@@ -81,18 +111,31 @@ class PlaybackController @Inject constructor(
         )
     }
 
+    private fun prepareRestoredQueuePaused(mc: MediaController) {
+        val state = _uiState.value
+        val queue = state.queue
+        if (queue.isEmpty() || state.isPreviewMode) return
+        val clampedIndex = state.currentIndex.coerceIn(0, queue.lastIndex)
+        val resumePos = _positionMs.value.coerceAtLeast(0L)
+        mc.shuffleModeEnabled = state.shuffleEnabled
+        mc.repeatMode = state.repeatMode
+        mc.playWhenReady = false
+        mc.setMediaItems(queue.map { it.toMediaItem() }, clampedIndex, resumePos)
+        mc.prepare()
+    }
+
     private fun syncStateFromExistingPlayer(mc: MediaController) {
         if (mc.mediaItemCount <= 0) return
         val idx = mc.currentMediaItemIndex.coerceIn(0, mc.mediaItemCount - 1)
         val item = mc.getMediaItemAt(idx)
         val existingQueue = _uiState.value.queue
         val matchedTrack = existingQueue.getOrNull(idx)
+        _positionMs.value = mc.currentPosition.coerceAtLeast(0L)
+        _durationMs.value = mc.duration.coerceAtLeast(matchedTrack?.durationMs ?: 0L)
         _uiState.update {
             it.copy(
                 currentIndex = idx,
                 isPlaying = mc.isPlaying,
-                positionMs = mc.currentPosition.coerceAtLeast(0L),
-                durationMs = mc.duration.coerceAtLeast(matchedTrack?.durationMs ?: 0L),
                 shuffleEnabled = mc.shuffleModeEnabled,
                 repeatMode = mc.repeatMode,
                 currentTrack = matchedTrack ?: it.currentTrack ?: TrackEntity(
@@ -111,6 +154,11 @@ class PlaybackController @Inject constructor(
         mc.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _uiState.update { it.copy(isPlaying = isPlaying) }
+                if (!isPlaying && mc.mediaItemCount > 0) {
+                    val pos = mc.currentPosition.coerceAtLeast(0L)
+                    _positionMs.value = pos
+                    persistPlaybackSnapshot(overridePositionMs = pos)
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -119,19 +167,27 @@ class PlaybackController @Inject constructor(
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                 _uiState.update { it.copy(shuffleEnabled = shuffleModeEnabled) }
+                persistPlaybackSnapshot()
             }
 
             override fun onRepeatModeChanged(repeatMode: Int) {
                 _uiState.update { it.copy(repeatMode = repeatMode) }
+                persistPlaybackSnapshot()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                _uiState.update {
-                    it.copy(
-                        durationMs = mc.duration.coerceAtLeast(
-                            it.currentTrack?.durationMs ?: 0L
-                        )
-                    )
+                val trackDur = _uiState.value.currentTrack?.durationMs ?: 0L
+                val playerDur = mc.duration.takeIf { it > 0L } ?: trackDur
+                _durationMs.value = playerDur.coerceAtLeast(0L)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val state = _uiState.value
+                _uiState.update { it.copy(isPlaying = false) }
+                val previewReq = state.previewRequest
+                if (state.isPreviewMode && previewReq != null) {
+                    mc.clearMediaItems()
+                    _previewReplayRequests.tryEmit(previewReq)
                 }
             }
         })
@@ -143,14 +199,20 @@ class PlaybackController @Inject constructor(
             while (true) {
                 val mc = controller
                 if (mc != null && mc.isPlaying) {
-                    _uiState.update {
-                        it.copy(
-                            positionMs = mc.currentPosition.coerceAtLeast(0L),
-                            durationMs = mc.duration.coerceAtLeast(it.currentTrack?.durationMs ?: 0L)
-                        )
+                    val pos = mc.currentPosition.coerceAtLeast(0L)
+                    _positionMs.value = pos
+                    val trackDur = _uiState.value.currentTrack?.durationMs ?: 0L
+                    val playerDur = mc.duration.takeIf { it > 0L } ?: trackDur
+                    if (playerDur > 0L) {
+                        _durationMs.value = playerDur
+                    }
+                    val now = System.currentTimeMillis()
+                    if (now - lastSnapshotPersistMs >= 4_000L) {
+                        lastSnapshotPersistMs = now
+                        persistPlaybackSnapshot(overridePositionMs = pos)
                     }
                 }
-                delay(400)
+                delay(350)
             }
         }
     }
@@ -159,15 +221,16 @@ class PlaybackController @Inject constructor(
         val idx = mc.currentMediaItemIndex
         val queue = _uiState.value.queue
         val track = queue.getOrNull(idx)
+        _positionMs.value = mc.currentPosition.coerceAtLeast(0L)
+        _durationMs.value = mc.duration.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
         _uiState.update {
             it.copy(
                 currentIndex = idx,
-                currentTrack = track ?: it.currentTrack,
-                positionMs = 0L,
-                durationMs = mc.duration.coerceAtLeast(track?.durationMs ?: 0L)
+                currentTrack = track ?: it.currentTrack
             )
         }
-        if (track != null && track.trackId != lastRecordedTrackId) {
+        persistPlaybackSnapshot()
+        if (track != null && !_uiState.value.isPreviewMode && (mc.playWhenReady || mc.isPlaying) && track.trackId != lastRecordedTrackId) {
             lastRecordedTrackId = track.trackId
             scope.launch(Dispatchers.IO) {
                 repository.recordTrackPlayed(track.trackId)
@@ -182,6 +245,95 @@ class PlaybackController @Inject constructor(
         runCatching {
             ContextCompat.startForegroundService(context, intent)
         }
+    }
+
+    fun setResolvingPreview(request: PreviewTrackRequest) {
+        val previewTrack = TrackEntity(
+            trackId = "preview_${request.id}",
+            spotifyTrackId = request.id,
+            title = request.title,
+            artist = request.artist,
+            album = request.album,
+            durationMs = request.durationMs,
+            filePath = request.sourceUrl,
+            contentUri = request.sourceUrl,
+            artworkUri = request.coverUrl.ifBlank { null },
+            source = TrackSource.SPOTIFY_IMPORT
+        )
+        _positionMs.value = 0L
+        _durationMs.value = request.durationMs
+        _uiState.update {
+            it.copy(
+                currentTrack = previewTrack,
+                queue = listOf(previewTrack),
+                currentIndex = 0,
+                isPreviewMode = true,
+                isResolvingPreview = true,
+                previewRequest = request
+            )
+        }
+    }
+
+    fun clearPreviewLoading() {
+        _uiState.update { it.copy(isResolvingPreview = false) }
+    }
+
+    fun playOnlinePreview(request: PreviewTrackRequest, streamUrl: String) {
+        ensureForegroundMediaServiceStarted()
+        val mc = controller ?: return
+
+        val previewTrack = TrackEntity(
+            trackId = "preview_${request.id}",
+            spotifyTrackId = request.id,
+            title = request.title,
+            artist = request.artist,
+            album = request.album.ifBlank { "Online Preview" },
+            durationMs = request.durationMs,
+            filePath = streamUrl,
+            contentUri = streamUrl,
+            artworkUri = request.coverUrl.ifBlank { null },
+            source = TrackSource.SPOTIFY_IMPORT
+        )
+
+        val metadata = MediaMetadata.Builder()
+            .setTitle("${request.title} (Preview)")
+            .setArtist(request.artist)
+            .setAlbumTitle(previewTrack.album)
+            .apply {
+                if (request.coverUrl.isNotBlank()) {
+                    runCatching { setArtworkUri(Uri.parse(request.coverUrl)) }
+                }
+            }
+            .build()
+
+        val mediaItem = MediaItem.Builder()
+            .setMediaId(previewTrack.trackId)
+            .setUri(Uri.parse(streamUrl))
+            .setMediaMetadata(metadata)
+            .build()
+
+        _positionMs.value = 0L
+        _durationMs.value = request.durationMs
+        _uiState.update {
+            it.copy(
+                queue = listOf(previewTrack),
+                currentIndex = 0,
+                currentTrack = previewTrack,
+                shuffleEnabled = false,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                isPreviewMode = true,
+                isResolvingPreview = false,
+                previewRequest = request
+            )
+        }
+
+        // Play single preview & stop when finished
+        mc.shuffleModeEnabled = false
+        mc.repeatMode = Player.REPEAT_MODE_OFF
+        mc.setMediaItems(listOf(mediaItem), 0, 0L)
+        mc.prepare()
+        mc.play()
+        persistPlaybackSnapshot(overridePositionMs = 0L)
     }
 
     fun playTrack(track: TrackEntity, queue: List<TrackEntity> = listOf(track)) {
@@ -202,14 +354,17 @@ class PlaybackController @Inject constructor(
         val clampedIndex = startIndex.coerceIn(0, tracks.lastIndex)
         val mediaItems = tracks.map { it.toMediaItem() }
 
+        _positionMs.value = 0L
+        _durationMs.value = tracks[clampedIndex].durationMs
         _uiState.update {
             it.copy(
                 queue = tracks,
                 currentIndex = clampedIndex,
                 currentTrack = tracks[clampedIndex],
                 shuffleEnabled = shuffle,
-                positionMs = 0L,
-                durationMs = tracks[clampedIndex].durationMs
+                isPreviewMode = false,
+                isResolvingPreview = false,
+                previewRequest = null
             )
         }
 
@@ -217,6 +372,7 @@ class PlaybackController @Inject constructor(
         mc.setMediaItems(mediaItems, clampedIndex, 0L)
         mc.prepare()
         mc.play()
+        persistPlaybackSnapshot(overridePositionMs = 0L)
 
         val started = tracks[clampedIndex]
         lastRecordedTrackId = started.trackId
@@ -227,18 +383,19 @@ class PlaybackController @Inject constructor(
 
     fun addToQueue(track: TrackEntity) {
         val mc = controller ?: return
-        if (_uiState.value.queue.isEmpty()) {
+        if (_uiState.value.queue.isEmpty() || _uiState.value.isPreviewMode) {
             playTrack(track)
             return
         }
         _uiState.update { it.copy(queue = it.queue + track) }
         mc.addMediaItem(track.toMediaItem())
+        persistPlaybackSnapshot()
     }
 
     fun playNext(track: TrackEntity) {
         val mc = controller ?: return
         val currentQueue = _uiState.value.queue
-        if (currentQueue.isEmpty()) {
+        if (currentQueue.isEmpty() || _uiState.value.isPreviewMode) {
             playTrack(track)
             return
         }
@@ -246,13 +403,19 @@ class PlaybackController @Inject constructor(
         val updated = currentQueue.toMutableList().apply { add(insertPos, track) }
         _uiState.update { it.copy(queue = updated) }
         mc.addMediaItem(insertPos, track.toMediaItem())
+        persistPlaybackSnapshot()
     }
 
     fun skipToQueueIndex(index: Int) {
         val mc = controller ?: return
         if (index !in _uiState.value.queue.indices) return
         ensureForegroundMediaServiceStarted()
-        mc.seekTo(index, 0L)
+        if (mc.mediaItemCount == 0) {
+            mc.setMediaItems(_uiState.value.queue.map { it.toMediaItem() }, index, 0L)
+            mc.prepare()
+        } else {
+            mc.seekTo(index, 0L)
+        }
         mc.play()
     }
 
@@ -260,10 +423,24 @@ class PlaybackController @Inject constructor(
         val mc = controller ?: return
         if (mc.isPlaying) {
             mc.pause()
-        } else {
-            ensureForegroundMediaServiceStarted()
-            mc.play()
+            return
         }
+        val state = _uiState.value
+        val queue = state.queue
+        if (mc.mediaItemCount == 0 && queue.isNotEmpty()) {
+            // Re-prepare a paused snapshot (for example a restored preview track after reopen)
+            ensureForegroundMediaServiceStarted()
+            val clampedIdx = state.currentIndex.coerceIn(0, queue.lastIndex)
+            val resumePos = _positionMs.value.coerceAtLeast(0L)
+            mc.shuffleModeEnabled = state.shuffleEnabled
+            mc.repeatMode = state.repeatMode
+            mc.setMediaItems(queue.map { it.toMediaItem() }, clampedIdx, resumePos)
+            mc.prepare()
+            mc.play()
+            return
+        }
+        ensureForegroundMediaServiceStarted()
+        mc.play()
     }
 
     fun skipNext() {
@@ -275,17 +452,23 @@ class PlaybackController @Inject constructor(
         val mc = controller ?: return
         if (mc.currentPosition > 3500L) {
             mc.seekTo(0L)
+            _positionMs.value = 0L
         } else if (mc.hasPreviousMediaItem()) {
             mc.seekToPreviousMediaItem()
         } else {
             mc.seekTo(0L)
+            _positionMs.value = 0L
         }
     }
 
     fun seekTo(positionMs: Long) {
         val mc = controller ?: return
-        mc.seekTo(positionMs.coerceAtLeast(0L))
-        _uiState.update { it.copy(positionMs = positionMs.coerceAtLeast(0L)) }
+        val clamped = positionMs.coerceAtLeast(0L)
+        if (mc.mediaItemCount > 0) {
+            mc.seekTo(clamped)
+        }
+        _positionMs.value = clamped
+        persistPlaybackSnapshot(overridePositionMs = clamped)
     }
 
     fun toggleShuffle() {
@@ -327,7 +510,8 @@ class PlaybackController @Inject constructor(
 
     private fun TrackEntity.toMediaItem(): MediaItem {
         val playableUri = when {
-            contentUri.startsWith("content://") || contentUri.startsWith("file://") -> Uri.parse(contentUri)
+            contentUri.startsWith("content://") || contentUri.startsWith("file://") ||
+                contentUri.startsWith("http://") || contentUri.startsWith("https://") -> Uri.parse(contentUri)
             filePath.startsWith("/") -> Uri.fromFile(File(filePath))
             else -> Uri.parse(filePath)
         }
@@ -348,5 +532,195 @@ class PlaybackController @Inject constructor(
             .setUri(playableUri)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    fun onTaskRemovedStopPlayback() {
+        positionJob?.cancel()
+        sleepTimerJob?.cancel()
+        _uiState.update { it.copy(isPlaying = false, sleepTimerRemainingMs = null) }
+    }
+
+    fun removeTracksFromQueue(trackIds: Set<String>) {
+        if (trackIds.isEmpty()) return
+        val state = _uiState.value
+        val oldQueue = state.queue
+        if (oldQueue.none { it.trackId in trackIds }) return
+
+        val currentTrackId = state.currentTrack?.trackId
+        val newQueue = oldQueue.filterNot { it.trackId in trackIds }
+        val mc = controller
+
+        if (newQueue.isEmpty()) {
+            mc?.pause()
+            mc?.clearMediaItems()
+            _positionMs.value = 0L
+            _durationMs.value = 0L
+            _uiState.value = PlaybackUiState()
+            prefs.edit().remove(KEY_PLAYBACK_SNAPSHOT).apply()
+            return
+        }
+
+        val newIndex = if (currentTrackId != null && currentTrackId !in trackIds) {
+            newQueue.indexOfFirst { it.trackId == currentTrackId }.coerceAtLeast(0)
+        } else {
+            state.currentIndex.coerceIn(0, newQueue.lastIndex)
+        }
+        val wasCurrentRemoved = currentTrackId in trackIds
+        val nextTrack = newQueue[newIndex]
+        _uiState.update {
+            it.copy(
+                queue = newQueue,
+                currentIndex = newIndex,
+                currentTrack = nextTrack,
+                isPlaying = if (wasCurrentRemoved) false else it.isPlaying
+            )
+        }
+        if (mc != null) {
+            if (wasCurrentRemoved) {
+                mc.pause()
+                mc.setMediaItems(newQueue.map { it.toMediaItem() }, newIndex, 0L)
+                mc.prepare()
+                _positionMs.value = 0L
+                _durationMs.value = nextTrack.durationMs
+            } else {
+                // Remove items from highest index to lowest to preserve controller indices
+                for (i in oldQueue.indices.reversed()) {
+                    if (oldQueue[i].trackId in trackIds && i < mc.mediaItemCount) {
+                        mc.removeMediaItem(i)
+                    }
+                }
+            }
+        }
+        persistPlaybackSnapshot()
+    }
+
+    fun persistPlaybackSnapshot(
+        overridePositionMs: Long? = null,
+        syncCommit: Boolean = false
+    ) {
+        val state = _uiState.value
+        val queue = state.queue
+        if (queue.isEmpty()) return
+        val clampedIdx = state.currentIndex.coerceIn(0, queue.lastIndex)
+        val pos = (overridePositionMs ?: _positionMs.value).coerceAtLeast(0L)
+        val snapshot = SavedPlaybackSnapshot(
+            queue = queue.take(MAX_PERSISTED_QUEUE).map { it.toSnapshot() },
+            currentIndex = clampedIdx.coerceAtMost((MAX_PERSISTED_QUEUE - 1).coerceAtLeast(0)),
+            positionMs = pos,
+            shuffleEnabled = state.shuffleEnabled,
+            repeatMode = state.repeatMode,
+            isPreviewMode = state.isPreviewMode,
+            previewRequest = state.previewRequest
+        )
+        runCatching {
+            val payload = json.encodeToString(snapshot)
+            val editor = prefs.edit().putString(KEY_PLAYBACK_SNAPSHOT, payload)
+            if (syncCommit) editor.commit() else editor.apply()
+        }
+    }
+
+    private fun restoreSavedSnapshotIntoUi() {
+        val raw = prefs.getString(KEY_PLAYBACK_SNAPSHOT, null) ?: return
+        val saved = runCatching { json.decodeFromString<SavedPlaybackSnapshot>(raw) }.getOrNull() ?: return
+        if (saved.queue.isEmpty()) return
+
+        val restoredTracks = saved.queue.mapNotNull { snap ->
+            val valid = snap.contentUri.startsWith("content://") ||
+                snap.contentUri.startsWith("http://") ||
+                snap.contentUri.startsWith("https://") ||
+                (snap.filePath.startsWith("/") && File(snap.filePath).exists())
+            if (valid) snap.toTrackEntity() else null
+        }
+        if (restoredTracks.isEmpty()) return
+
+        val idx = saved.currentIndex.coerceIn(0, restoredTracks.lastIndex)
+        val current = restoredTracks[idx]
+        val restoredPos = saved.positionMs.coerceIn(0L, current.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
+
+        _positionMs.value = restoredPos
+        _durationMs.value = current.durationMs
+        _uiState.value = PlaybackUiState(
+            currentTrack = current,
+            queue = restoredTracks,
+            currentIndex = idx,
+            isPlaying = false,
+            shuffleEnabled = saved.shuffleEnabled,
+            repeatMode = saved.repeatMode,
+            isPreviewMode = saved.isPreviewMode,
+            isResolvingPreview = false,
+            previewRequest = saved.previewRequest
+        )
+    }
+
+    private fun TrackEntity.toSnapshot() = SavedTrackSnapshot(
+        trackId = trackId,
+        spotifyTrackId = spotifyTrackId,
+        title = title,
+        artist = artist,
+        album = album,
+        albumArtist = albumArtist,
+        durationMs = durationMs,
+        trackNumber = trackNumber,
+        filePath = filePath,
+        contentUri = contentUri,
+        folderPath = folderPath,
+        folderName = folderName,
+        artworkUri = artworkUri,
+        source = source,
+        isFavorite = isFavorite
+    )
+
+    private fun SavedTrackSnapshot.toTrackEntity() = TrackEntity(
+        trackId = trackId,
+        spotifyTrackId = spotifyTrackId,
+        title = title,
+        artist = artist,
+        album = album,
+        albumArtist = albumArtist,
+        durationMs = durationMs,
+        trackNumber = trackNumber,
+        filePath = filePath,
+        contentUri = contentUri,
+        folderPath = folderPath,
+        folderName = folderName,
+        artworkUri = artworkUri,
+        source = source,
+        isFavorite = isFavorite
+    )
+
+    @Serializable
+    private data class SavedTrackSnapshot(
+        val trackId: String,
+        val spotifyTrackId: String? = null,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val albumArtist: String = artist,
+        val durationMs: Long = 0L,
+        val trackNumber: Int = 0,
+        val filePath: String,
+        val contentUri: String = filePath,
+        val folderPath: String = "",
+        val folderName: String = "Music",
+        val artworkUri: String? = null,
+        val source: TrackSource = TrackSource.LOCAL_STORAGE,
+        val isFavorite: Boolean = false
+    )
+
+    @Serializable
+    private data class SavedPlaybackSnapshot(
+        val queue: List<SavedTrackSnapshot> = emptyList(),
+        val currentIndex: Int = 0,
+        val positionMs: Long = 0L,
+        val shuffleEnabled: Boolean = false,
+        val repeatMode: Int = Player.REPEAT_MODE_OFF,
+        val isPreviewMode: Boolean = false,
+        val previewRequest: PreviewTrackRequest? = null
+    )
+
+    companion object {
+        private const val PREFS_NAME = "audiofy_playback_state"
+        private const val KEY_PLAYBACK_SNAPSHOT = "playback_snapshot_v1"
+        private const val MAX_PERSISTED_QUEUE = 100
     }
 }

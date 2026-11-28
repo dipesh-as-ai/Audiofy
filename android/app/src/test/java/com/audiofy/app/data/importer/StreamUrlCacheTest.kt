@@ -1,0 +1,41 @@
+package com.audiofy.app.data.importer
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class StreamUrlCacheTest {
+
+    @Test
+    fun `cache stores and retrieves stream across normalized keys`() {
+        val cache = StreamUrlCache()
+        val stream = YouTubeAudioResolver.ResolvedStream(
+            streamUrl = "https://rr1---sn.googlevideo.com/videoplayback?id=123",
+            averageBitrate = 128,
+            formatSuffix = "m4a",
+            matchedTitle = "Test Song",
+            isMp4Fallback = false
+        )
+
+        val previewKeys = StreamUrlCache.buildKeys(
+            trackId = "sp123",
+            sourceUrl = "https://www.youtube.com/watch?v=cNBjBfH8E1k&list=RD1",
+            artist = "Arctic Monkeys",
+            title = "I Wanna Be Yours"
+        )
+        cache.put(previewKeys, stream)
+
+        val hitByTrackId = cache.get(StreamUrlCache.buildKeys("sp123", null, "", ""))
+        assertNotNull(hitByTrackId)
+        assertEquals(stream.streamUrl, hitByTrackId!!.streamUrl)
+
+        val hitByNormalizedYt = cache.get(
+            StreamUrlCache.buildKeys(null, "https://youtu.be/cNBjBfH8E1k", "", "")
+        )
+        assertNotNull(hitByNormalizedYt)
+
+        val miss = cache.get(StreamUrlCache.buildKeys("other", null, "Other", "Song"))
+        assertNull(miss)
+    }
+}

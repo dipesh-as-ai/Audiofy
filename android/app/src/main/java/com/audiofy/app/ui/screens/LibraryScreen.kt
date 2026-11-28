@@ -1,5 +1,6 @@
 package com.audiofy.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +59,8 @@ import com.audiofy.app.data.model.LibraryFilter
 import com.audiofy.app.data.model.PlaylistSource
 import com.audiofy.app.data.model.SortOrder
 import com.audiofy.app.ui.components.ArtworkImage
+import com.audiofy.app.ui.components.DeleteTracksConfirmDialog
+import com.audiofy.app.ui.components.MultiSelectActionBar
 import com.audiofy.app.ui.components.TrackRow
 import com.audiofy.app.ui.theme.ObsidianBg
 import com.audiofy.app.ui.theme.ObsidianBorder
@@ -92,6 +95,7 @@ fun LibraryScreen(
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
+    onDeleteTracks: (List<TrackEntity>) -> Unit,
     onCreatePlaylistClick: () -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
@@ -100,6 +104,20 @@ fun LibraryScreen(
     onOpenDownloadsScreen: () -> Unit
 ) {
     var sortMenuOpen by remember { mutableStateOf(false) }
+    var selectedTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    val activeTrackList = when (activeFilter) {
+        LibraryFilter.DOWNLOADED -> downloadedTracks
+        LibraryFilter.LOCAL_SONGS -> localTracks
+        LibraryFilter.ALL -> allTracks
+        else -> emptyList()
+    }
+    val selectionMode = selectedTrackIds.isNotEmpty() && activeTrackList.isNotEmpty()
+
+    BackHandler(enabled = selectedTrackIds.isNotEmpty()) {
+        selectedTrackIds = emptySet()
+    }
 
     val filterChips = listOf(
         LibraryFilter.ALL to "All Songs",
@@ -149,7 +167,10 @@ fun LibraryScreen(
                 val selected = activeFilter == filter
                 FilterChip(
                     selected = selected,
-                    onClick = { onFilterChange(filter) },
+                    onClick = {
+                        selectedTrackIds = emptySet()
+                        onFilterChange(filter)
+                    },
                     label = {
                         Text(
                             text = label,
@@ -173,13 +194,20 @@ fun LibraryScreen(
             }
         }
 
+        if (selectionMode) {
+            MultiSelectActionBar(
+                selectedCount = selectedTrackIds.count { id -> activeTrackList.any { it.trackId == id } },
+                totalCount = activeTrackList.size,
+                deleteLabel = "Delete",
+                onSelectAll = { selectedTrackIds = activeTrackList.map { it.trackId }.toSet() },
+                onClearSelection = { selectedTrackIds = emptySet() },
+                onDeleteSelected = { showDeleteConfirm = true }
+            )
+        }
+
         // Sort + Quick Play bar for track views
         if (activeFilter in listOf(LibraryFilter.ALL, LibraryFilter.DOWNLOADED, LibraryFilter.LOCAL_SONGS)) {
-            val activeList = when (activeFilter) {
-                LibraryFilter.DOWNLOADED -> downloadedTracks
-                LibraryFilter.LOCAL_SONGS -> localTracks
-                else -> allTracks
-            }
+            val activeList = activeTrackList
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -250,10 +278,26 @@ fun LibraryScreen(
                         item { EmptyLibraryHint("No songs detected yet. Grant storage permission or import from Spotify.") }
                     } else {
                         items(allTracks, key = { "all_${it.trackId}" }) { track ->
+                            val isSelected = track.trackId in selectedTrackIds
                             TrackRow(
                                 track = track,
                                 isPlaying = track.trackId == currentPlayingTrackId,
-                                onClick = { onPlayTrack(track, allTracks) },
+                                selectionMode = selectionMode,
+                                isSelected = isSelected,
+                                onClick = {
+                                    if (selectionMode) {
+                                        selectedTrackIds = if (isSelected) {
+                                            selectedTrackIds - track.trackId
+                                        } else {
+                                            selectedTrackIds + track.trackId
+                                        }
+                                    } else {
+                                        onPlayTrack(track, allTracks)
+                                    }
+                                },
+                                onLongClick = {
+                                    selectedTrackIds = selectedTrackIds + track.trackId
+                                },
                                 onToggleFavorite = { onToggleFavorite(track) },
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
@@ -289,10 +333,26 @@ fun LibraryScreen(
                         item { EmptyLibraryHint("No downloaded Spotify songs yet. Paste a Spotify link in the Import tab!") }
                     } else {
                         items(downloadedTracks, key = { "dl_${it.trackId}" }) { track ->
+                            val isSelected = track.trackId in selectedTrackIds
                             TrackRow(
                                 track = track,
                                 isPlaying = track.trackId == currentPlayingTrackId,
-                                onClick = { onPlayTrack(track, downloadedTracks) },
+                                selectionMode = selectionMode,
+                                isSelected = isSelected,
+                                onClick = {
+                                    if (selectionMode) {
+                                        selectedTrackIds = if (isSelected) {
+                                            selectedTrackIds - track.trackId
+                                        } else {
+                                            selectedTrackIds + track.trackId
+                                        }
+                                    } else {
+                                        onPlayTrack(track, downloadedTracks)
+                                    }
+                                },
+                                onLongClick = {
+                                    selectedTrackIds = selectedTrackIds + track.trackId
+                                },
                                 onToggleFavorite = { onToggleFavorite(track) },
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
@@ -317,10 +377,26 @@ fun LibraryScreen(
                         item { EmptyLibraryHint("No local internal storage songs detected.") }
                     } else {
                         items(localTracks, key = { "loc_${it.trackId}" }) { track ->
+                            val isSelected = track.trackId in selectedTrackIds
                             TrackRow(
                                 track = track,
                                 isPlaying = track.trackId == currentPlayingTrackId,
-                                onClick = { onPlayTrack(track, localTracks) },
+                                selectionMode = selectionMode,
+                                isSelected = isSelected,
+                                onClick = {
+                                    if (selectionMode) {
+                                        selectedTrackIds = if (isSelected) {
+                                            selectedTrackIds - track.trackId
+                                        } else {
+                                            selectedTrackIds + track.trackId
+                                        }
+                                    } else {
+                                        onPlayTrack(track, localTracks)
+                                    }
+                                },
+                                onLongClick = {
+                                    selectedTrackIds = selectedTrackIds + track.trackId
+                                },
                                 onToggleFavorite = { onToggleFavorite(track) },
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
@@ -422,6 +498,23 @@ fun LibraryScreen(
             }
         }
     }
+
+    if (showDeleteConfirm) {
+        val toDelete = activeTrackList.filter { it.trackId in selectedTrackIds }
+        if (toDelete.isEmpty()) {
+            showDeleteConfirm = false
+        } else {
+            DeleteTracksConfirmDialog(
+                count = toDelete.size,
+                onDismiss = { showDeleteConfirm = false },
+                onConfirm = {
+                    showDeleteConfirm = false
+                    selectedTrackIds = emptySet()
+                    onDeleteTracks(toDelete)
+                }
+            )
+        }
+    }
 }
 
 @Composable
@@ -452,9 +545,9 @@ private fun PlaylistListRow(
             )
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (pl.playlist.source == PlaylistSource.SPOTIFY_IMPORT) {
+                if (pl.playlist.source == PlaylistSource.SPOTIFY_IMPORT || pl.playlist.source == PlaylistSource.YOUTUBE_IMPORT) {
                     Text(
-                        text = "SPOTIFY",
+                        text = if (pl.playlist.source == PlaylistSource.YOUTUBE_IMPORT) "YOUTUBE" else "SPOTIFY",
                         style = MaterialTheme.typography.bodySmall,
                         color = PurpleBadgeText,
                         fontWeight = FontWeight.Bold,

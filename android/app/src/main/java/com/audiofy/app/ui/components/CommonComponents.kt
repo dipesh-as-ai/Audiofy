@@ -1,8 +1,10 @@
 package com.audiofy.app.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -28,9 +34,12 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -56,10 +65,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
 import com.audiofy.app.data.local.PlaylistWithCount
 import com.audiofy.app.data.local.TrackEntity
 import com.audiofy.app.data.model.TrackSource
+import kotlinx.coroutines.flow.StateFlow
 import com.audiofy.app.ui.theme.ObsidianBorder
 import com.audiofy.app.ui.theme.ObsidianSurface
 import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
@@ -82,31 +93,9 @@ fun ArtworkImage(
     iconSize: Dp = 24.dp
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    SubcomposeAsyncImage(
-        model = uri,
-        contentDescription = contentDescription,
-        contentScale = ContentScale.Crop,
+    Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(PurpleDeep, ObsidianSurfaceElevated)
-                )
-            ),
-        loading = {
-            ArtworkFallback(iconSize)
-        },
-        error = {
-            ArtworkFallback(iconSize)
-        }
-    )
-}
-
-@Composable
-private fun ArtworkFallback(iconSize: Dp) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
             .background(
                 Brush.linearGradient(
                     listOf(PurpleDeep, ObsidianSurfaceElevated)
@@ -117,12 +106,21 @@ private fun ArtworkFallback(iconSize: Dp) {
         Icon(
             imageVector = Icons.Rounded.MusicNote,
             contentDescription = null,
-            tint = PurpleSoft.copy(alpha = 0.85f),
+            tint = PurpleSoft.copy(alpha = 0.7f),
             modifier = Modifier.size(iconSize)
         )
+        if (!uri.isNullOrBlank()) {
+            AsyncImage(
+                model = uri,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrackRow(
     track: TrackEntity,
@@ -132,17 +130,44 @@ fun TrackRow(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
-    onRemoveFromPlaylist: (() -> Unit)? = null
+    onRemoveFromPlaylist: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongClick: (() -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(
+                if (selectionMode && isSelected) {
+                    Modifier.background(PurpleDeep.copy(alpha = 0.45f))
+                } else Modifier
+            )
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongClick
+                    )
+                } else {
+                    Modifier.clickable(onClick = onClick)
+                }
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (selectionMode) {
+            Icon(
+                imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                contentDescription = if (isSelected) "Selected" else "Not selected",
+                tint = if (isSelected) PurpleGlow else TextMuted,
+                modifier = Modifier
+                    .padding(end = 10.dp)
+                    .size(22.dp)
+            )
+        }
         Box(modifier = Modifier.size(50.dp)) {
             ArtworkImage(
                 uri = track.artworkUri,
@@ -180,10 +205,14 @@ fun TrackRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (track.source == TrackSource.SPOTIFY_IMPORT) {
+                if (track.source == TrackSource.SPOTIFY_IMPORT || track.source == TrackSource.YOUTUBE_IMPORT) {
                     Icon(
                         imageVector = Icons.Rounded.DownloadDone,
-                        contentDescription = "Downloaded from Spotify",
+                        contentDescription = if (track.source == TrackSource.YOUTUBE_IMPORT) {
+                            "Downloaded from YouTube"
+                        } else {
+                            "Downloaded from Spotify"
+                        },
                         tint = PurpleSoft,
                         modifier = Modifier
                             .size(14.dp)
@@ -200,60 +229,62 @@ fun TrackRow(
             }
         }
 
-        IconButton(onClick = onToggleFavorite) {
-            Icon(
-                imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = "Favorite",
-                tint = if (track.isFavorite) PurpleGlow else TextMuted,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-
-        Box {
-            IconButton(onClick = { menuExpanded = true }) {
+        if (!selectionMode) {
+            IconButton(onClick = onToggleFavorite) {
                 Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "More options",
-                    tint = TextSecondary
+                    imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = "Favorite",
+                    tint = if (track.isFavorite) PurpleGlow else TextMuted,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                modifier = Modifier.background(ObsidianSurfaceElevated)
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Play Next", color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = PurpleSoft) },
-                    onClick = {
-                        menuExpanded = false
-                        onPlayNext()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Add to Queue", color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Rounded.QueueMusic, null, tint = PurpleSoft) },
-                    onClick = {
-                        menuExpanded = false
-                        onAddToQueue()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Add to Playlist", color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null, tint = PurpleSoft) },
-                    onClick = {
-                        menuExpanded = false
-                        onAddToPlaylist()
-                    }
-                )
-                if (onRemoveFromPlaylist != null) {
+
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "More options",
+                        tint = TextSecondary
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    modifier = Modifier.background(ObsidianSurfaceElevated)
+                ) {
                     DropdownMenuItem(
-                        text = { Text("Remove from Playlist", color = TextPrimary) },
+                        text = { Text("Play Next", color = TextPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = PurpleSoft) },
                         onClick = {
                             menuExpanded = false
-                            onRemoveFromPlaylist()
+                            onPlayNext()
                         }
                     )
+                    DropdownMenuItem(
+                        text = { Text("Add to Queue", color = TextPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.QueueMusic, null, tint = PurpleSoft) },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToQueue()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Add to Playlist", color = TextPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null, tint = PurpleSoft) },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToPlaylist()
+                        }
+                    )
+                    if (onRemoveFromPlaylist != null) {
+                        DropdownMenuItem(
+                            text = { Text("Remove from Playlist", color = TextPrimary) },
+                            onClick = {
+                                menuExpanded = false
+                                onRemoveFromPlaylist()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -261,16 +292,99 @@ fun TrackRow(
 }
 
 @Composable
+fun MultiSelectActionBar(
+    selectedCount: Int,
+    totalCount: Int,
+    deleteLabel: String = "Delete",
+    onSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    onDeleteSelected: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(PurpleDeep.copy(alpha = 0.85f))
+            .border(1.dp, PurplePrimary.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onClearSelection, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.Rounded.Close, contentDescription = "Cancel selection", tint = TextPrimary)
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "$selectedCount / $totalCount selected",
+            style = MaterialTheme.typography.titleSmall,
+            color = TextPrimary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = onSelectAll, modifier = Modifier.size(34.dp)) {
+            Icon(Icons.Rounded.SelectAll, contentDescription = "Select all", tint = PurpleSoft)
+        }
+        Spacer(Modifier.width(4.dp))
+        Button(
+            onClick = onDeleteSelected,
+            enabled = selectedCount > 0,
+            colors = ButtonDefaults.buttonColors(containerColor = com.audiofy.app.ui.theme.StatusError)
+        ) {
+            Icon(Icons.Rounded.Delete, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(deleteLabel, color = TextPrimary, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun DeleteTracksConfirmDialog(
+    count: Int,
+    title: String = "Delete $count song${if (count == 1) "" else "s"}?",
+    message: String = "This removes the selected song${if (count == 1) "" else "s"} from your library and device storage.",
+    confirmLabel: String = "Delete",
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        title = { Text(title, color = TextPrimary) },
+        text = { Text(message, color = TextSecondary) },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = com.audiofy.app.ui.theme.StatusError)
+            ) {
+                Text(confirmLabel, color = TextPrimary, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = PurpleSoft)
+            }
+        }
+    )
+}
+
+@Composable
 fun MiniPlayerBar(
     track: TrackEntity,
     isPlaying: Boolean,
-    positionMs: Long,
-    durationMs: Long,
+    isPreviewMode: Boolean,
+    isResolvingPreview: Boolean,
+    isPreviewDownloaded: Boolean,
+    isPreviewDownloading: Boolean,
+    positionMsFlow: StateFlow<Long>,
+    durationMsFlow: StateFlow<Long>,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onDownloadPreview: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val durationMs by durationMsFlow.collectAsStateWithLifecycle()
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
     Column(
@@ -300,42 +414,91 @@ fun MiniPlayerBar(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isPreviewMode) {
+                        Text(
+                            text = "PREVIEW",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PurpleBadgeText,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(PurpleDeep)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = track.artist,
+                    text = if (isResolvingPreview) "Loading stream preview..." else track.artist,
                     style = MaterialTheme.typography.bodySmall,
                     color = PurpleBadgeText.copy(alpha = 0.8f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onToggleFavorite) {
-                Icon(
-                    imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Favorite",
-                    tint = if (track.isFavorite) PurpleGlow else TextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (isPreviewMode) {
+                when {
+                    isPreviewDownloaded -> {
+                        IconButton(onClick = {}) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = "Downloaded", tint = PurpleSoft)
+                        }
+                    }
+                    isPreviewDownloading -> {
+                        CircularProgressIndicator(
+                            color = PurpleGlow,
+                            modifier = Modifier.padding(12.dp).size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                    }
+                    else -> {
+                        IconButton(onClick = onDownloadPreview) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = "Download previewed song",
+                                tint = PurpleGlow
+                            )
+                        }
+                    }
+                }
+            } else {
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favorite",
+                        tint = if (track.isFavorite) PurpleGlow else TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             IconButton(
                 onClick = onTogglePlayPause,
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(PurplePrimary)
             ) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(22.dp)
-                )
+                if (isResolvingPreview) {
+                    CircularProgressIndicator(
+                        color = TextPrimary,
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         }
         LinearProgressIndicator(

@@ -108,10 +108,39 @@ class AudiofyRepository @Inject constructor(
 
     suspend fun addTrackToPlaylist(playlistId: String, trackId: String) {
         playlistDao.addTrackToPlaylist(playlistId, trackId)
+        ensurePlaylistCover(playlistId, listOf(trackId))
+    }
+
+    suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        playlistDao.addTracksToPlaylist(playlistId, trackIds)
+        ensurePlaylistCover(playlistId, trackIds)
+    }
+
+    private suspend fun ensurePlaylistCover(playlistId: String, addedTrackIds: List<String>) {
+        val playlist = playlistDao.getPlaylistById(playlistId) ?: return
+        if (!playlist.coverImagePath.isNullOrBlank()) return
+        for (id in addedTrackIds) {
+            val art = trackDao.getTrackById(id)?.artworkUri
+            if (!art.isNullOrBlank()) {
+                playlistDao.updatePlaylistCover(playlistId, art)
+                break
+            }
+        }
     }
 
     suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
         playlistDao.removeTrackFromPlaylist(playlistId, trackId)
+    }
+
+    suspend fun removeTracksFromPlaylist(playlistId: String, trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        playlistDao.removeTracksFromPlaylist(playlistId, trackIds)
+    }
+
+    suspend fun deleteTracksByIds(trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        trackDao.deleteTracksByIds(trackIds)
     }
 
     suspend fun deletePlaylist(playlistId: String) {

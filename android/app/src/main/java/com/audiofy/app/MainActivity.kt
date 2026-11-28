@@ -2,6 +2,7 @@ package com.audiofy.app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,9 +13,11 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
@@ -45,25 +48,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavType
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
 import com.audiofy.app.data.importer.SpotifyEmbedClient
 import com.audiofy.app.data.importer.YouTubeAudioResolver
 import com.audiofy.app.data.local.TrackEntity
 import com.audiofy.app.data.model.LibraryFilter
+import com.audiofy.app.data.model.PreviewTrackRequest
 import com.audiofy.app.ui.components.AddToPlaylistDialog
 import com.audiofy.app.ui.components.CreatePlaylistDialog
 import com.audiofy.app.ui.components.MiniPlayerBar
+import com.audiofy.app.ui.navigation.AppDestination
+import com.audiofy.app.ui.navigation.BottomTab
+import com.audiofy.app.ui.navigation.rememberAudiofyNavState
 import com.audiofy.app.ui.screens.CollectionDetailScreen
 import com.audiofy.app.ui.screens.CollectionPreviewBottomSheet
 import com.audiofy.app.ui.screens.DownloadsScreen
@@ -85,8 +87,6 @@ import com.audiofy.app.ui.theme.TextMuted
 import com.audiofy.app.ui.theme.TextPrimary
 import com.audiofy.app.ui.viewmodel.AudiofyViewModel
 import dagger.hilt.android.AndroidEntryPoint
-import java.net.URLDecoder
-import java.net.URLEncoder
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -133,26 +133,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private object Routes {
-    const val HOME = "home"
-    const val EXPLORE = "explore"
-    const val IMPORT_SEARCH = "import_search"
-    const val LIBRARY = "library"
-    const val PLAYLIST_DETAIL = "playlist/{playlistId}"
-    const val COLLECTION_DETAIL = "collection/{type}/{value}/{label}"
-    const val DOWNLOADS = "downloads"
-    const val SETTINGS = "settings"
-
-    fun playlist(id: String) = "playlist/${encode(id)}"
-    fun collection(type: String, value: String, label: String = value) =
-        "collection/${encode(type)}/${encode(value)}/${encode(label)}"
-
-    private fun encode(v: String): String = URLEncoder.encode(v, "UTF-8")
-}
-
-private fun decodeArg(v: String?): String =
-    v?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }.orEmpty()
-
 @Composable
 fun AudiofyRoot(
     viewModel: AudiofyViewModel,
@@ -160,8 +140,15 @@ fun AudiofyRoot(
     onConsumeSharedUrl: () -> Unit
 ) {
     val context = LocalContext.current
-    val navController = rememberNavController()
+    val navState = rememberAudiofyNavState()
+    val saveableStateHolder = rememberSaveableStateHolder()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val mediaDeleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.onMediaDeleteConsentResult(result.resultCode == Activity.RESULT_OK)
+    }
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -236,9 +223,7 @@ fun AudiofyRoot(
     LaunchedEffect(pendingSharedUrl) {
         if (!pendingSharedUrl.isNullOrBlank()) {
             viewModel.handleIncomingSpotifyShare(pendingSharedUrl)
-            navController.navigate(Routes.IMPORT_SEARCH) {
-                launchSingleTop = true
-            }
+            navState.switchToTabAndResetRoot(BottomTab.SEARCH)
             onConsumeSharedUrl()
         }
     }
@@ -247,9 +232,11 @@ fun AudiofyRoot(
     val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
     val scanState by viewModel.scanState.collectAsStateWithLifecycle()
     val scannerSettings by viewModel.scannerSettings.collectAsStateWithLifecycle()
-    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
-    val downloadedTracks by viewModel.downloadedTracks.collectAsStateWithLifecycle()
-    val localTracks by viewModel.localTracks.collectAsStateWithLifecycle()
+    val allTracks by viewModel.sortedAllTracks.collectAsStateWithLifecycle()
+    val downloadedTracks by viewModel.sortedDownloadedTracks.collectAsStateWithLifecycle()
+    val localTracks by viewModel.sortedLocalTracks.collectAsStateWithLifecycle()
+    val downloadedBySpotifyId by viewModel.downloadedBySpotifyId.collectAsStateWithLifecycle()
+    val activeDownloadIds by viewModel.activeDownloadIds.collectAsStateWithLifecycle()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
     val allPlaylists by viewModel.allPlaylists.collectAsStateWithLifecycle()
     val importedPlaylists by viewModel.importedPlaylists.collectAsStateWithLifecycle()
@@ -266,18 +253,43 @@ fun AudiofyRoot(
     val spotifyPreview by viewModel.spotifyPreview.collectAsStateWithLifecycle()
     val exploreState by viewModel.exploreState.collectAsStateWithLifecycle()
     val onlineSearchState by viewModel.onlineSearchState.collectAsStateWithLifecycle()
+    val searchEngineMode by viewModel.searchEngineMode.collectAsStateWithLifecycle()
+    val youtubeSearchState by viewModel.youtubeSearchState.collectAsStateWithLifecycle()
     val collectionPreview by viewModel.collectionPreview.collectAsStateWithLifecycle()
     val webExplorerUrl by viewModel.webExplorerUrl.collectAsStateWithLifecycle()
     val showYouTubeExtractor by viewModel.showYouTubeExtractor.collectAsStateWithLifecycle()
     val youtubeUrlInput by viewModel.youtubeUrlInput.collectAsStateWithLifecycle()
     val youtubeExtractState by viewModel.youtubeExtractState.collectAsStateWithLifecycle()
+    val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+    val pendingMediaDeleteRequest by viewModel.pendingMediaDeleteRequest.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pendingMediaDeleteRequest) {
+        val pending = pendingMediaDeleteRequest ?: return@LaunchedEffect
+        runCatching {
+            mediaDeleteLauncher.launch(IntentSenderRequest.Builder(pending.first).build())
+        }.onFailure {
+            viewModel.onMediaDeleteConsentResult(false)
+        }
+    }
 
     var nowPlayingExpanded by rememberSaveable { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var trackForPlaylistDialog by remember { mutableStateOf<TrackEntity?>(null) }
 
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route
+    // System Back Priority:
+    // 1. Tab back stack / tab history (lowest priority among our BackHandlers)
+    BackHandler(enabled = navState.shouldInterceptSystemBack()) {
+        navState.handleSystemBack()
+    }
+    // 2. Expanded Now Playing sheet (inner BackHandler inside NowPlayingScreen handles FullScreenLyrics first)
+    BackHandler(enabled = nowPlayingExpanded && playbackState.currentTrack != null) {
+        nowPlayingExpanded = false
+    }
+    // 3. Open playlist creation/selection dialogs
+    BackHandler(enabled = showCreatePlaylistDialog || trackForPlaylistDialog != null) {
+        showCreatePlaylistDialog = false
+        trackForPlaylistDialog = null
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(ObsidianBg)) {
         Scaffold(
@@ -291,94 +303,47 @@ fun AudiofyRoot(
                 ) {
                     val currentTrack = playbackState.currentTrack
                     if (currentTrack != null) {
+                        val previewId = playbackState.previewRequest?.id
+                        val isPreviewDownloaded = previewId != null && downloadedBySpotifyId.containsKey(previewId)
+                        val isPreviewDownloading = previewId != null && previewId in activeDownloadIds
                         MiniPlayerBar(
                             track = currentTrack,
                             isPlaying = playbackState.isPlaying,
-                            positionMs = playbackState.positionMs,
-                            durationMs = playbackState.durationMs,
+                            isPreviewMode = playbackState.isPreviewMode,
+                            isResolvingPreview = playbackState.isResolvingPreview,
+                            isPreviewDownloaded = isPreviewDownloaded,
+                            isPreviewDownloading = isPreviewDownloading,
+                            positionMsFlow = viewModel.playbackPositionMs,
+                            durationMsFlow = viewModel.playbackDurationMs,
                             onExpand = { nowPlayingExpanded = true },
                             onTogglePlayPause = viewModel::togglePlayPause,
-                            onToggleFavorite = { viewModel.toggleFavorite(currentTrack) }
+                            onToggleFavorite = { viewModel.toggleFavorite(currentTrack) },
+                            onDownloadPreview = viewModel::downloadCurrentPreview
                         )
                     }
 
                     NavigationBar(containerColor = ObsidianSurface) {
-                        NavigationBarItem(
-                            selected = currentRoute == Routes.HOME,
-                            onClick = {
-                                navController.navigate(Routes.HOME) {
-                                    popUpTo(Routes.HOME) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(Icons.Rounded.Home, contentDescription = "Home") },
-                            label = { Text("Home") },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = PurpleGlow,
-                                selectedTextColor = TextPrimary,
-                                indicatorColor = PurplePrimary.copy(alpha = 0.22f),
-                                unselectedIconColor = TextMuted,
-                                unselectedTextColor = TextMuted
+                        BottomTab.entries.forEach { tab ->
+                            val icon = when (tab) {
+                                BottomTab.HOME -> Icons.Rounded.Home
+                                BottomTab.EXPLORE -> Icons.Rounded.Explore
+                                BottomTab.SEARCH -> Icons.Rounded.Search
+                                BottomTab.LIBRARY -> Icons.Rounded.LibraryMusic
+                            }
+                            NavigationBarItem(
+                                selected = navState.selectedTab == tab,
+                                onClick = { navState.selectTab(tab) },
+                                icon = { Icon(icon, contentDescription = tab.label) },
+                                label = { Text(tab.label) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = PurpleGlow,
+                                    selectedTextColor = TextPrimary,
+                                    indicatorColor = PurplePrimary.copy(alpha = 0.22f),
+                                    unselectedIconColor = TextMuted,
+                                    unselectedTextColor = TextMuted
+                                )
                             )
-                        )
-                        NavigationBarItem(
-                            selected = currentRoute == Routes.EXPLORE,
-                            onClick = {
-                                navController.navigate(Routes.EXPLORE) {
-                                    popUpTo(Routes.HOME) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(Icons.Rounded.Explore, contentDescription = "Explore") },
-                            label = { Text("Explore") },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = PurpleGlow,
-                                selectedTextColor = TextPrimary,
-                                indicatorColor = PurplePrimary.copy(alpha = 0.22f),
-                                unselectedIconColor = TextMuted,
-                                unselectedTextColor = TextMuted
-                            )
-                        )
-                        NavigationBarItem(
-                            selected = currentRoute == Routes.IMPORT_SEARCH,
-                            onClick = {
-                                navController.navigate(Routes.IMPORT_SEARCH) {
-                                    popUpTo(Routes.HOME) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
-                            label = { Text("Search") },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = PurpleGlow,
-                                selectedTextColor = TextPrimary,
-                                indicatorColor = PurplePrimary.copy(alpha = 0.22f),
-                                unselectedIconColor = TextMuted,
-                                unselectedTextColor = TextMuted
-                            )
-                        )
-                        NavigationBarItem(
-                            selected = currentRoute == Routes.LIBRARY,
-                            onClick = {
-                                navController.navigate(Routes.LIBRARY) {
-                                    popUpTo(Routes.HOME) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = "Library") },
-                            label = { Text("Library") },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = PurpleGlow,
-                                selectedTextColor = TextPrimary,
-                                indicatorColor = PurplePrimary.copy(alpha = 0.22f),
-                                unselectedIconColor = TextMuted,
-                                unselectedTextColor = TextMuted
-                            )
-                        )
+                        }
                     }
                 }
             }
@@ -388,193 +353,223 @@ fun AudiofyRoot(
                     .fillMaxSize()
                     .padding(top = innerPadding.calculateTopPadding())
             ) {
-                NavHost(
-                    navController = navController,
-                    startDestination = Routes.HOME
-                ) {
-                    composable(Routes.HOME) {
-                        HomeScreen(
-                            hasStoragePermission = hasAudioPermission,
-                            onRequestStoragePermission = {
-                                permissionLauncher.launch(arrayOf(audioPermission))
-                            },
-                            isScanning = scanState.isScanning,
-                            onRescanStorage = viewModel::rescanStorage,
-                            downloadedTracks = downloadedTracks,
-                            recentlyPlayed = recentlyPlayed,
-                            importedPlaylists = importedPlaylists,
-                            allPlaylists = allPlaylists,
-                            albums = albums,
-                            activeDownloads = activeDownloads,
-                            currentPlayingTrackId = playbackState.currentTrack?.trackId,
-                            onPlayTrack = viewModel::playTrack,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onPlayNext = viewModel::playNext,
-                            onAddToQueue = viewModel::addToQueue,
-                            onAddToPlaylist = { trackForPlaylistDialog = it },
-                            onOpenPlaylist = { navController.navigate(Routes.playlist(it)) },
-                            onOpenAlbum = { navController.navigate(Routes.collection("album", it)) },
-                            onOpenDownloadedTab = {
-                                viewModel.setLibraryFilter(LibraryFilter.DOWNLOADED)
-                                navController.navigate(Routes.LIBRARY)
-                            },
-                            onOpenDownloadsScreen = { navController.navigate(Routes.DOWNLOADS) },
-                            onOpenSettings = { navController.navigate(Routes.SETTINGS) }
-                        )
-                    }
+                val activeDest = navState.currentDestination
+                saveableStateHolder.SaveableStateProvider("${navState.selectedTab.name}:${activeDest.saveKey}") {
+                    when (activeDest) {
+                        is AppDestination.TabRoot -> when (activeDest.tab) {
+                            BottomTab.HOME -> HomeScreen(
+                                hasStoragePermission = hasAudioPermission,
+                                onRequestStoragePermission = {
+                                    permissionLauncher.launch(arrayOf(audioPermission))
+                                },
+                                isScanning = scanState.isScanning,
+                                onRescanStorage = viewModel::rescanStorage,
+                                downloadedTracks = downloadedTracks,
+                                recentlyPlayed = recentlyPlayed,
+                                importedPlaylists = importedPlaylists,
+                                allPlaylists = allPlaylists,
+                                albums = albums,
+                                activeDownloads = activeDownloads,
+                                currentPlayingTrackId = playbackState.currentTrack?.trackId,
+                                onPlayTrack = viewModel::playTrack,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onPlayNext = viewModel::playNext,
+                                onAddToQueue = viewModel::addToQueue,
+                                onAddToPlaylist = { trackForPlaylistDialog = it },
+                                onDeleteTracks = viewModel::deleteTracks,
+                                onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) },
+                                onOpenAlbum = { navState.navigateInActiveTab(AppDestination.CollectionDetail("album", it, it)) },
+                                onOpenDownloadedTab = {
+                                    viewModel.setLibraryFilter(LibraryFilter.DOWNLOADED)
+                                    navState.switchToTabAndResetRoot(BottomTab.LIBRARY)
+                                },
+                                onOpenDownloadsScreen = { navState.navigateInActiveTab(AppDestination.Downloads) },
+                                onOpenSettings = { navState.navigateInActiveTab(AppDestination.Settings) }
+                            )
 
-                    composable(Routes.EXPLORE) {
-                        ExploreScreen(
-                            state = exploreState,
-                            downloadedTracks = downloadedTracks,
-                            activeDownloads = activeDownloads,
-                            onLoadExplore = viewModel::loadExplore,
-                            onOpenSpotifyWebExplorer = { viewModel.openSpotifyWebExplorer(null) },
-                            onOpenCollectionPreview = { url -> viewModel.openCollectionPreview(url, isSpotify = true) },
-                            onDownloadChartTrack = viewModel::downloadChartTrack,
-                            onPlayTrack = viewModel::playTrack
-                        )
-                    }
+                            BottomTab.EXPLORE -> ExploreScreen(
+                                state = exploreState,
+                                downloadedTracks = downloadedTracks,
+                                downloadedBySpotifyId = downloadedBySpotifyId,
+                                activeSpotifyIds = activeDownloadIds,
+                                onLoadExplore = viewModel::loadExplore,
+                                onOpenSpotifyWebExplorer = { viewModel.openSpotifyWebExplorer(null) },
+                                onOpenCollectionPreview = { url -> viewModel.openCollectionPreview(url, isSpotify = true) },
+                                onPreviewTrack = viewModel::previewOnlineSong,
+                                onDownloadChartTrack = viewModel::downloadChartTrack,
+                                onDownloadExploreHighlight = viewModel::downloadExploreHighlight,
+                                onDownloadBlogPick = viewModel::downloadBlogPick,
+                                onPlayTrack = viewModel::playTrack
+                            )
 
-                    composable(Routes.IMPORT_SEARCH) {
-                        SearchImportScreen(
-                            onlineSearchState = onlineSearchState,
-                            hasSpotifyApiKeys = scannerSettings.hasSpotifyApiCredentials,
-                            onOnlineQueryChange = viewModel::updateOnlineQuery,
-                            onPerformOnlineSearch = viewModel::performOnlineSearch,
-                            onOpenYouTubeExtractor = { query ->
-                                val prefill = if (YouTubeAudioResolver.isYouTubeUrl(query)) query else ""
-                                viewModel.openYouTubeExtractor(prefill)
-                            },
-                            onDownloadOnlineTrack = viewModel::downloadOnlineTrack,
-                            onOpenOnlineCollection = { item ->
-                                viewModel.openCollectionPreview(item.sourceUrl, isSpotify = item.isSpotifyNative)
-                            },
-                            downloadedTracks = downloadedTracks,
-                            spotifyUrlInput = spotifyUrlInput,
-                            onSpotifyUrlChange = viewModel::updateSpotifyUrlInput,
-                            onFetchPreview = viewModel::fetchSpotifyPreview,
-                            onClearPreview = viewModel::clearSpotifyPreview,
-                            onStartImport = viewModel::startSpotifyImport,
-                            previewState = spotifyPreview,
-                            activeDownloads = activeDownloads,
-                            onOpenDownloadsScreen = { navController.navigate(Routes.DOWNLOADS) },
-                            searchQuery = searchQuery,
-                            onSearchQueryChange = viewModel::setSearchQuery,
-                            searchResults = searchResults,
-                            currentPlayingTrackId = playbackState.currentTrack?.trackId,
-                            onPlayTrack = viewModel::playTrack,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onPlayNext = viewModel::playNext,
-                            onAddToQueue = viewModel::addToQueue,
-                            onAddToPlaylist = { trackForPlaylistDialog = it }
-                        )
-                    }
+                            BottomTab.SEARCH -> SearchImportScreen(
+                                searchEngineMode = searchEngineMode,
+                                onSearchEngineModeChange = viewModel::setSearchEngineMode,
+                                onlineSearchState = onlineSearchState,
+                                youtubeSearchState = youtubeSearchState,
+                                youtubeUrlInput = youtubeUrlInput,
+                                youtubeExtractState = youtubeExtractState,
+                                hasSpotifyApiKeys = scannerSettings.hasSpotifyApiCredentials,
+                                onOnlineQueryChange = viewModel::updateOnlineQuery,
+                                onPerformOnlineSearch = viewModel::performOnlineSearch,
+                                onYouTubeQueryChange = viewModel::updateYouTubeSearchQuery,
+                                onSubmitYouTubeSearchOrLink = viewModel::submitYouTubeSearchOrLink,
+                                onClearYouTubeSearch = viewModel::clearYouTubeSearch,
+                                onPreviewYouTubeSong = { song ->
+                                    viewModel.previewOnlineSong(
+                                        PreviewTrackRequest(
+                                            id = song.trackId,
+                                            title = song.title,
+                                            artist = song.artist,
+                                            album = "YouTube Preview",
+                                            coverUrl = song.thumbnailUrl,
+                                            durationMs = song.durationMs,
+                                            sourceUrl = song.watchUrl
+                                        )
+                                    )
+                                },
+                                onDownloadYouTubeSong = viewModel::downloadExtractedYouTubeSong,
+                                onLoadYouTubePlaylist = viewModel::loadPlaylistFromYouTubeSong,
+                                onPreviewOnlineTrack = viewModel::previewOnlineSong,
+                                onDownloadOnlineTrack = viewModel::downloadOnlineTrack,
+                                onOpenOnlineCollection = { item ->
+                                    viewModel.openCollectionPreview(item.sourceUrl, isSpotify = item.isSpotifyNative)
+                                },
+                                downloadedTracks = downloadedTracks,
+                                downloadedBySpotifyId = downloadedBySpotifyId,
+                                activeDownloadIds = activeDownloadIds,
+                                spotifyUrlInput = spotifyUrlInput,
+                                onSpotifyUrlChange = viewModel::updateSpotifyUrlInput,
+                                onClearSpotifyPreview = viewModel::clearSpotifyPreview,
+                                onStartSpotifyImport = viewModel::startSpotifyImport,
+                                onPreviewSpotifyTrack = { track, albumName ->
+                                    viewModel.previewOnlineSong(
+                                        PreviewTrackRequest(
+                                            id = track.trackId,
+                                            title = track.title,
+                                            artist = track.artist,
+                                            album = albumName,
+                                            coverUrl = track.coverUrl,
+                                            durationMs = track.durationMs,
+                                            sourceUrl = track.trackUrl.ifBlank { track.uri },
+                                            spotifyPreviewUrl = track.previewUrl
+                                        )
+                                    )
+                                },
+                                onDownloadSpotifySingleTrack = viewModel::downloadPreviewSingleTrack,
+                                spotifyLinkPreviewState = spotifyPreview,
+                                activeDownloads = activeDownloads,
+                                onOpenDownloadsScreen = { navState.navigateInActiveTab(AppDestination.Downloads) },
+                                localSearchQuery = searchQuery,
+                                onLocalSearchQueryChange = viewModel::setSearchQuery,
+                                localSearchResults = searchResults,
+                                currentPlayingTrackId = playbackState.currentTrack?.trackId,
+                                onPlayTrack = viewModel::playTrack,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onPlayNext = viewModel::playNext,
+                                onAddToQueue = viewModel::addToQueue,
+                                onAddToPlaylist = { trackForPlaylistDialog = it }
+                            )
 
-                    composable(Routes.LIBRARY) {
-                        LibraryScreen(
-                            activeFilter = libraryFilter,
-                            onFilterChange = viewModel::setLibraryFilter,
-                            sortOrder = sortOrder,
-                            onSortOrderChange = viewModel::setSortOrder,
-                            allTracks = viewModel.sortTracks(allTracks, sortOrder),
-                            downloadedTracks = viewModel.sortTracks(downloadedTracks, sortOrder),
-                            localTracks = viewModel.sortTracks(localTracks, sortOrder),
-                            playlists = allPlaylists,
-                            importedPlaylists = importedPlaylists,
-                            artists = artists,
-                            albums = albums,
-                            folders = folders,
-                            activeDownloads = activeDownloads,
-                            currentPlayingTrackId = playbackState.currentTrack?.trackId,
-                            onPlayTrack = viewModel::playTrack,
-                            onPlayQueue = { list, shuffle -> viewModel.playQueue(list, 0, shuffle) },
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onPlayNext = viewModel::playNext,
-                            onAddToQueue = viewModel::addToQueue,
-                            onAddToPlaylist = { trackForPlaylistDialog = it },
-                            onCreatePlaylistClick = { showCreatePlaylistDialog = true },
-                            onOpenPlaylist = { navController.navigate(Routes.playlist(it)) },
-                            onOpenArtist = { navController.navigate(Routes.collection("artist", it)) },
-                            onOpenAlbum = { navController.navigate(Routes.collection("album", it)) },
-                            onOpenFolder = { path, name -> navController.navigate(Routes.collection("folder", path, name)) },
-                            onOpenDownloadsScreen = { navController.navigate(Routes.DOWNLOADS) }
-                        )
-                    }
-
-                    composable(
-                        route = Routes.PLAYLIST_DETAIL,
-                        arguments = listOf(navArgument("playlistId") { type = NavType.StringType })
-                    ) { entry ->
-                        val playlistId = decodeArg(entry.arguments?.getString("playlistId"))
-                        val playlist by viewModel.observePlaylist(playlistId).collectAsStateWithLifecycle(initialValue = null)
-                        val tracks by viewModel.observePlaylistTracks(playlistId).collectAsStateWithLifecycle(initialValue = emptyList())
-                        PlaylistDetailScreen(
-                            playlist = playlist,
-                            tracks = tracks,
-                            currentPlayingTrackId = playbackState.currentTrack?.trackId,
-                            onBack = { navController.popBackStack() },
-                            onPlayQueue = viewModel::playQueue,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onPlayNext = viewModel::playNext,
-                            onAddToQueue = viewModel::addToQueue,
-                            onAddToPlaylist = { trackForPlaylistDialog = it },
-                            onRemoveFromPlaylist = { trackId -> viewModel.removeTrackFromPlaylist(playlistId, trackId) },
-                            onResyncSpotify = viewModel::resyncSpotifyPlaylist,
-                            onDeletePlaylist = {
-                                viewModel.deletePlaylist(playlistId)
-                                navController.popBackStack()
-                            }
-                        )
-                    }
-
-                    composable(
-                        route = Routes.COLLECTION_DETAIL,
-                        arguments = listOf(
-                            navArgument("type") { type = NavType.StringType },
-                            navArgument("value") { type = NavType.StringType },
-                            navArgument("label") { type = NavType.StringType }
-                        )
-                    ) { entry ->
-                        val type = decodeArg(entry.arguments?.getString("type"))
-                        val value = decodeArg(entry.arguments?.getString("value"))
-                        val label = decodeArg(entry.arguments?.getString("label"))
-                        val flow = remember(type, value) {
-                            when (type) {
-                                "artist" -> viewModel.observeTracksForArtist(value)
-                                "album" -> viewModel.observeTracksForAlbum(value)
-                                else -> viewModel.observeTracksForFolder(value)
-                            }
+                            BottomTab.LIBRARY -> LibraryScreen(
+                                activeFilter = libraryFilter,
+                                onFilterChange = viewModel::setLibraryFilter,
+                                sortOrder = sortOrder,
+                                onSortOrderChange = viewModel::setSortOrder,
+                                allTracks = allTracks,
+                                downloadedTracks = downloadedTracks,
+                                localTracks = localTracks,
+                                playlists = allPlaylists,
+                                importedPlaylists = importedPlaylists,
+                                artists = artists,
+                                albums = albums,
+                                folders = folders,
+                                activeDownloads = activeDownloads,
+                                currentPlayingTrackId = playbackState.currentTrack?.trackId,
+                                onPlayTrack = viewModel::playTrack,
+                                onPlayQueue = { list, shuffle -> viewModel.playQueue(list, 0, shuffle) },
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onPlayNext = viewModel::playNext,
+                                onAddToQueue = viewModel::addToQueue,
+                                onAddToPlaylist = { trackForPlaylistDialog = it },
+                                onDeleteTracks = viewModel::deleteTracks,
+                                onCreatePlaylistClick = { showCreatePlaylistDialog = true },
+                                onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) },
+                                onOpenArtist = { navState.navigateInActiveTab(AppDestination.CollectionDetail("artist", it, it)) },
+                                onOpenAlbum = { navState.navigateInActiveTab(AppDestination.CollectionDetail("album", it, it)) },
+                                onOpenFolder = { path, name -> navState.navigateInActiveTab(AppDestination.CollectionDetail("folder", path, name)) },
+                                onOpenDownloadsScreen = { navState.navigateInActiveTab(AppDestination.Downloads) }
+                            )
                         }
-                        val tracks by flow.collectAsStateWithLifecycle(initialValue = emptyList())
-                        CollectionDetailScreen(
-                            title = label,
-                            subtitle = "${type.replaceFirstChar { it.uppercase() }} • ${tracks.size} songs",
-                            tracks = tracks,
-                            currentPlayingTrackId = playbackState.currentTrack?.trackId,
-                            onBack = { navController.popBackStack() },
-                            onPlayQueue = viewModel::playQueue,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onPlayNext = viewModel::playNext,
-                            onAddToQueue = viewModel::addToQueue,
-                            onAddToPlaylist = { trackForPlaylistDialog = it }
-                        )
-                    }
 
-                    composable(Routes.DOWNLOADS) {
-                        DownloadsScreen(
+                        is AppDestination.PlaylistDetail -> {
+                            val playlist by viewModel.observePlaylist(activeDest.playlistId)
+                                .collectAsStateWithLifecycle(initialValue = null)
+                            val tracks by viewModel.observePlaylistTracks(activeDest.playlistId)
+                                .collectAsStateWithLifecycle(initialValue = emptyList())
+                            PlaylistDetailScreen(
+                                playlist = playlist,
+                                tracks = tracks,
+                                allLibraryTracks = allTracks,
+                                currentPlayingTrackId = playbackState.currentTrack?.trackId,
+                                onBack = { navState.popCurrentScreen() },
+                                onPlayQueue = viewModel::playQueue,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onPlayNext = viewModel::playNext,
+                                onAddToQueue = viewModel::addToQueue,
+                                onAddToPlaylist = { trackForPlaylistDialog = it },
+                                onAddTracksToThisPlaylist = { ids ->
+                                    viewModel.addTracksToPlaylist(activeDest.playlistId, ids)
+                                },
+                                onRemoveFromPlaylist = { trackId ->
+                                    viewModel.removeTrackFromPlaylist(activeDest.playlistId, trackId)
+                                },
+                                onRemoveTracksFromPlaylist = { ids ->
+                                    viewModel.removeTracksFromPlaylist(activeDest.playlistId, ids)
+                                },
+                                onResyncSpotify = viewModel::resyncSpotifyPlaylist,
+                                onDeletePlaylist = {
+                                    viewModel.deletePlaylist(activeDest.playlistId)
+                                    navState.popCurrentScreen()
+                                }
+                            )
+                        }
+
+                        is AppDestination.CollectionDetail -> {
+                            val flow = remember(activeDest.type, activeDest.value) {
+                                when (activeDest.type) {
+                                    "artist" -> viewModel.observeTracksForArtist(activeDest.value)
+                                    "album" -> viewModel.observeTracksForAlbum(activeDest.value)
+                                    else -> viewModel.observeTracksForFolder(activeDest.value)
+                                }
+                            }
+                            val tracks by flow.collectAsStateWithLifecycle(initialValue = emptyList())
+                            CollectionDetailScreen(
+                                title = activeDest.label,
+                                subtitle = "${activeDest.type.replaceFirstChar { it.uppercase() }} • ${tracks.size} songs",
+                                tracks = tracks,
+                                currentPlayingTrackId = playbackState.currentTrack?.trackId,
+                                onBack = { navState.popCurrentScreen() },
+                                onPlayQueue = viewModel::playQueue,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onPlayNext = viewModel::playNext,
+                                onAddToQueue = viewModel::addToQueue,
+                                onAddToPlaylist = { trackForPlaylistDialog = it },
+                                onDeleteTracks = viewModel::deleteTracks
+                            )
+                        }
+
+                        AppDestination.Downloads -> DownloadsScreen(
                             jobs = allDownloadJobs,
                             isIgnoringBatteryOptimizations = isIgnoringBattery,
                             onRequestBatteryUnrestricted = requestBatteryUnrestricted,
-                            onBack = { navController.popBackStack() },
+                            onBack = { navState.popCurrentScreen() },
                             onRetryJob = viewModel::retryDownloadJob,
                             onRetryAllFailed = viewModel::retryAllFailedDownloads,
                             onClearCompleted = viewModel::clearCompletedDownloads
                         )
-                    }
 
-                    composable(Routes.SETTINGS) {
-                        SettingsScreen(
+                        AppDestination.Settings -> SettingsScreen(
                             settings = scannerSettings,
                             scanState = scanState,
                             isIgnoringBatteryOptimizations = isIgnoringBattery,
@@ -584,7 +579,7 @@ fun AudiofyRoot(
                             onConcurrencyChange = viewModel::setMaxConcurrentDownloads,
                             onSaveSpotifyCredentials = viewModel::setSpotifyCredentials,
                             onRescanNow = viewModel::rescanStorage,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navState.popCurrentScreen() }
                         )
                     }
                 }
@@ -596,8 +591,16 @@ fun AudiofyRoot(
             enter = slideInVertically { it },
             exit = slideOutVertically { it }
         ) {
+            val previewId = playbackState.previewRequest?.id
+            val isPreviewDownloaded = previewId != null && downloadedBySpotifyId.containsKey(previewId)
+            val isPreviewDownloading = previewId != null && previewId in activeDownloadIds
             NowPlayingScreen(
                 state = playbackState,
+                positionMsFlow = viewModel.playbackPositionMs,
+                durationMsFlow = viewModel.playbackDurationMs,
+                lyricsState = lyricsState,
+                isPreviewDownloaded = isPreviewDownloaded,
+                isPreviewDownloading = isPreviewDownloading,
                 equalizerState = equalizerState,
                 onDismiss = { nowPlayingExpanded = false },
                 onTogglePlayPause = viewModel::togglePlayPause,
@@ -607,6 +610,7 @@ fun AudiofyRoot(
                 onToggleShuffle = viewModel::toggleShuffle,
                 onCycleRepeat = viewModel::cycleRepeatMode,
                 onToggleFavorite = viewModel::toggleFavorite,
+                onDownloadPreview = viewModel::downloadCurrentPreview,
                 onSkipToQueueIndex = viewModel::skipToQueueIndex,
                 onSetSleepTimer = viewModel::setSleepTimer,
                 onEqualizerEnabled = viewModel::setEqualizerEnabled,
@@ -629,6 +633,20 @@ fun AudiofyRoot(
         previewState = collectionPreview,
         onDismiss = viewModel::dismissCollectionPreview,
         onImportAll = viewModel::importFromCollectionPreview,
+        onPreviewTrack = { track, albumName ->
+            viewModel.previewOnlineSong(
+                PreviewTrackRequest(
+                    id = track.trackId,
+                    title = track.title,
+                    artist = track.artist,
+                    album = albumName,
+                    coverUrl = track.coverUrl,
+                    durationMs = track.durationMs,
+                    sourceUrl = track.trackUrl.ifBlank { track.uri },
+                    spotifyPreviewUrl = track.previewUrl
+                )
+            )
+        },
         onDownloadSingleTrack = { track, _ -> viewModel.downloadPreviewSingleTrack(track) }
     )
 
@@ -638,6 +656,19 @@ fun AudiofyRoot(
         extractState = youtubeExtractState,
         onUrlChange = viewModel::updateYouTubeUrlInput,
         onExtract = viewModel::extractYouTubeLink,
+        onPreviewSong = { song ->
+            viewModel.previewOnlineSong(
+                PreviewTrackRequest(
+                    id = song.trackId,
+                    title = song.title,
+                    artist = song.artist,
+                    album = "YouTube Preview",
+                    coverUrl = song.thumbnailUrl,
+                    durationMs = song.durationMs,
+                    sourceUrl = song.watchUrl
+                )
+            )
+        },
         onDownloadSong = viewModel::downloadExtractedYouTubeSong,
         onLoadPlaylist = viewModel::loadPlaylistFromYouTubeSong,
         onDismiss = viewModel::closeYouTubeExtractor

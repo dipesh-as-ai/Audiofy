@@ -1,5 +1,6 @@
 package com.audiofy.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,7 +35,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +51,8 @@ import com.audiofy.app.data.local.PlaylistWithCount
 import com.audiofy.app.data.local.TrackEntity
 import com.audiofy.app.data.model.AlbumSummary
 import com.audiofy.app.ui.components.ArtworkImage
+import com.audiofy.app.ui.components.DeleteTracksConfirmDialog
+import com.audiofy.app.ui.components.MultiSelectActionBar
 import com.audiofy.app.ui.components.TrackRow
 import com.audiofy.app.ui.theme.ObsidianBg
 import com.audiofy.app.ui.theme.ObsidianBorder
@@ -80,12 +86,21 @@ fun HomeScreen(
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
+    onDeleteTracks: (List<TrackEntity>) -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenDownloadedTab: () -> Unit,
     onOpenDownloadsScreen: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    var selectedTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    val homePreviewDownloads = downloadedTracks.take(5)
+    val selectionMode = selectedTrackIds.isNotEmpty() && homePreviewDownloads.isNotEmpty()
+
+    BackHandler(enabled = selectedTrackIds.isNotEmpty()) {
+        selectedTrackIds = emptySet()
+    }
     val greeting = remember {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         when {
@@ -308,11 +323,39 @@ fun HomeScreen(
                     onAction = onOpenDownloadedTab
                 )
             }
-            items(downloadedTracks.take(5), key = { "dl_${it.trackId}" }) { track ->
+            if (selectionMode) {
+                item {
+                    MultiSelectActionBar(
+                        selectedCount = selectedTrackIds.count { id -> homePreviewDownloads.any { it.trackId == id } },
+                        totalCount = homePreviewDownloads.size,
+                        deleteLabel = "Delete",
+                        onSelectAll = { selectedTrackIds = homePreviewDownloads.map { it.trackId }.toSet() },
+                        onClearSelection = { selectedTrackIds = emptySet() },
+                        onDeleteSelected = { showDeleteConfirm = true }
+                    )
+                }
+            }
+            items(homePreviewDownloads, key = { "dl_${it.trackId}" }) { track ->
+                val isSelected = track.trackId in selectedTrackIds
                 TrackRow(
                     track = track,
                     isPlaying = track.trackId == currentPlayingTrackId,
-                    onClick = { onPlayTrack(track, downloadedTracks) },
+                    selectionMode = selectionMode,
+                    isSelected = isSelected,
+                    onClick = {
+                        if (selectionMode) {
+                            selectedTrackIds = if (isSelected) {
+                                selectedTrackIds - track.trackId
+                            } else {
+                                selectedTrackIds + track.trackId
+                            }
+                        } else {
+                            onPlayTrack(track, downloadedTracks)
+                        }
+                    },
+                    onLongClick = {
+                        selectedTrackIds = selectedTrackIds + track.trackId
+                    },
                     onToggleFavorite = { onToggleFavorite(track) },
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
@@ -413,6 +456,23 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showDeleteConfirm) {
+        val toDelete = homePreviewDownloads.filter { it.trackId in selectedTrackIds }
+        if (toDelete.isEmpty()) {
+            showDeleteConfirm = false
+        } else {
+            DeleteTracksConfirmDialog(
+                count = toDelete.size,
+                onDismiss = { showDeleteConfirm = false },
+                onConfirm = {
+                    showDeleteConfirm = false
+                    selectedTrackIds = emptySet()
+                    onDeleteTracks(toDelete)
+                }
+            )
         }
     }
 }

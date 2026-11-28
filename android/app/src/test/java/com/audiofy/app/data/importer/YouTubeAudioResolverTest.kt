@@ -7,13 +7,16 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.schabi.newpipe.extractor.MediaFormat
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.VideoStream
 
 class YouTubeAudioResolverTest {
 
-    private val resolver = YouTubeAudioResolver(OkHttpClient())
+    private val resolver = YouTubeAudioResolver(OkHttpClient(), StreamUrlCache())
 
     @Test
     fun `prefers highest bitrate M4A over MP4 and WebM`() {
@@ -117,5 +120,38 @@ class YouTubeAudioResolverTest {
         val playlistUrl = "https://www.youtube.com/playlist?list=PL1234567890"
         assertTrue(YouTubeAudioResolver.isYouTubePlaylistUrl(playlistUrl))
         assertEquals("PL1234567890", YouTubeAudioResolver.extractPlaylistId(playlistUrl))
+    }
+
+    @Test
+    fun `mapStreamItemToSearchResult tags yt id normalizes url and keeps any duration`() {
+        val item = StreamInfoItem(
+            0,
+            "https://www.youtube.com/watch?v=RelPbLF_DMA&pp=ygUabmlnaHRjb3Jl",
+            "Nightcore - Somebody I'm Not || Lyrics",
+            StreamType.VIDEO_STREAM
+        ).apply {
+            uploaderName = "MarMarChan"
+            duration = 1950L // > 20 min test to ensure no duration truncation
+        }
+
+        val mapped = resolver.mapStreamItemToSearchResult(item)
+        assertEquals("yt_RelPbLF_DMA", mapped.id)
+        assertEquals("Nightcore - Somebody I'm Not || Lyrics", mapped.title)
+        assertEquals("MarMarChan", mapped.subtitle)
+        assertEquals("https://www.youtube.com/watch?v=RelPbLF_DMA", mapped.sourceUrl)
+        assertEquals("https://i.ytimg.com/vi/RelPbLF_DMA/hqdefault.jpg", mapped.coverUrl)
+        assertEquals(1_950_000L, mapped.durationMs)
+    }
+
+    @Test
+    fun `mapPlaylistItemToSearchResult maps youtube playlist cleanly`() {
+        val pl = PlaylistInfoItem(0, "https://www.youtube.com/playlist?list=PLnightcore", "Nightcore Mix").apply {
+            uploaderName = "MixCreator"
+            streamCount = 42L
+        }
+        val mapped = resolver.mapPlaylistItemToSearchResult(pl, com.audiofy.app.data.model.SpotifyEntityType.PLAYLIST)
+        assertEquals("PLnightcore", mapped.id)
+        assertEquals("Nightcore Mix", mapped.title)
+        assertEquals("MixCreator • 42 tracks", mapped.subtitle)
     }
 }

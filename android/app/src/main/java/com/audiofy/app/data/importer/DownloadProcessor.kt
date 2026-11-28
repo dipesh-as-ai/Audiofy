@@ -25,6 +25,7 @@ class DownloadProcessor @Inject constructor(
     private val trackDao: TrackDao,
     private val playlistDao: PlaylistDao,
     private val youtubeResolver: YouTubeAudioResolver,
+    private val streamUrlCache: StreamUrlCache,
     private val audioTagger: AudioTagger,
     private val mediaStoreWriter: MediaStoreWriter
 ) {
@@ -42,26 +43,31 @@ class DownloadProcessor @Inject constructor(
                 return
             }
 
-            // 2. Resolve directly if sourceUrl is already a YouTube watch link, else search M4A -> MP4
+            // 2. Check cached preview stream first, else resolve directly or search M4A -> MP4
             downloadDao.updateProgress(job.jobId, DownloadStatus.RESOLVING, 5)
-            val resolved = if (YouTubeAudioResolver.isYouTubeUrl(job.sourceUrl) &&
-                !YouTubeAudioResolver.isYouTubePlaylistUrl(job.sourceUrl)
-            ) {
-                runCatching {
-                    youtubeResolver.resolveDirectVideoStream(job.sourceUrl, job.title)
-                }.getOrElse {
+            val cacheKeys = StreamUrlCache.buildKeys(job.spotifyTrackId, job.sourceUrl, job.artist, job.title)
+            val resolved = streamUrlCache.get(cacheKeys) ?: run {
+                val fresh = if (YouTubeAudioResolver.isYouTubeUrl(job.sourceUrl) &&
+                    !YouTubeAudioResolver.isYouTubePlaylistUrl(job.sourceUrl)
+                ) {
+                    runCatching {
+                        youtubeResolver.resolveDirectVideoStream(job.sourceUrl, job.title)
+                    }.getOrElse {
+                        youtubeResolver.resolveBestAudioOrMp4Stream(
+                            title = job.title,
+                            artist = job.artist,
+                            expectedDurationMs = job.durationMs
+                        )
+                    }
+                } else {
                     youtubeResolver.resolveBestAudioOrMp4Stream(
                         title = job.title,
                         artist = job.artist,
                         expectedDurationMs = job.durationMs
                     )
                 }
-            } else {
-                youtubeResolver.resolveBestAudioOrMp4Stream(
-                    title = job.title,
-                    artist = job.artist,
-                    expectedDurationMs = job.durationMs
-                )
+                streamUrlCache.put(cacheKeys, fresh)
+                fresh
             }
 
             val ext = resolved.formatSuffix.ifBlank { "m4a" }
@@ -121,7 +127,15 @@ class DownloadProcessor @Inject constructor(
             )
 
             // 6. Insert TrackEntity into Room & link to Playlist
-            val trackId = "sp_${job.spotifyTrackId.ifBlank { job.jobId }}"
+            val isYouTubeImport = YouTubeAudioResolver.isYouTubeUrl(job.sourceUrl) ||
+                job.spotifyTrackId.startsWith("yt_") ||
+                job.playlistName.equals("YouTube Singles", ignoreCase = true)
+            val trackId = if (isYouTubeImport) {
+                val base = job.spotifyTrackId.ifBlank { job.jobId }
+                if (base.startsWith("yt_")) base else "yt_$base"
+            } else {
+                "sp_${job.spotifyTrackId.ifBlank { job.jobId }}"
+            }
             val trackEntity = TrackEntity(
                 trackId = trackId,
                 spotifyTrackId = job.spotifyTrackId.ifBlank { null },
@@ -136,7 +150,7 @@ class DownloadProcessor @Inject constructor(
                 folderPath = saved.folderPath,
                 folderName = saved.folderName,
                 artworkUri = if (hasCover) Uri.fromFile(artworkFile).toString() else null,
-                source = TrackSource.SPOTIFY_IMPORT,
+                source = if (isYouTubeImport) TrackSource.YOUTUBE_IMPORT else TrackSource.SPOTIFY_IMPORT,
                 dateAdded = System.currentTimeMillis(),
                 fileSizeBytes = saved.sizeBytes
             )

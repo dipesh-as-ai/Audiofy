@@ -1,7 +1,10 @@
 package com.audiofy.app.ui.viewmodel
 
+import android.content.IntentSender
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.audiofy.app.data.explore.ExploreDiscoveryClient
 import com.audiofy.app.data.explore.SpotifyChartsClient
 import com.audiofy.app.data.explore.SpotifyWebApiClient
 import com.audiofy.app.data.importer.ImportManager
@@ -14,25 +17,32 @@ import com.audiofy.app.data.local.PlaylistEntity
 import com.audiofy.app.data.local.PlaylistWithCount
 import com.audiofy.app.data.local.ScannerSettings
 import com.audiofy.app.data.local.TrackEntity
+import com.audiofy.app.data.lyrics.LyricsClient
+import com.audiofy.app.data.lyrics.LyricsPayload
 import com.audiofy.app.data.model.AlbumSummary
 import com.audiofy.app.data.model.ArtistSummary
 import com.audiofy.app.data.model.ChartTrackItem
 import com.audiofy.app.data.model.CuratedPlaylistCard
+import com.audiofy.app.data.model.ExploreTrackHighlight
 import com.audiofy.app.data.model.FolderSummary
 import com.audiofy.app.data.model.LibraryFilter
+import com.audiofy.app.data.model.MusicBlogPost
 import com.audiofy.app.data.model.OnlineSearchItem
 import com.audiofy.app.data.model.OnlineSearchResults
+import com.audiofy.app.data.model.PreviewTrackRequest
 import com.audiofy.app.data.model.SortOrder
 import com.audiofy.app.data.model.SpotifyChartsSnapshot
 import com.audiofy.app.data.model.SpotifyMetadata
 import com.audiofy.app.data.repository.AudiofyRepository
 import com.audiofy.app.data.storage.LocalMediaScanner
+import com.audiofy.app.data.storage.MediaDeleteHelper
 import com.audiofy.app.data.storage.ScanProgressState
 import com.audiofy.app.playback.EqualizerState
 import com.audiofy.app.playback.PlaybackController
 import com.audiofy.app.playback.PlaybackUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,6 +52,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -56,19 +67,38 @@ sealed interface SpotifyPreviewState {
     data class Error(val message: String) : SpotifyPreviewState
 }
 
+@Immutable
 data class ExploreUiState(
     val isLoading: Boolean = false,
+    val isLoadingDiscovery: Boolean = false,
     val error: String? = null,
     val charts: SpotifyChartsSnapshot = SpotifyChartsSnapshot(),
-    val curatedPlaylists: List<CuratedPlaylistCard> = SpotifyChartsClient.CURATED_PRESETS
+    val curatedPlaylists: List<CuratedPlaylistCard> = SpotifyChartsClient.CURATED_PRESETS,
+    val mostPlayedOnSpotify: List<ExploreTrackHighlight> = emptyList(),
+    val allTimeFavorites: List<ExploreTrackHighlight> = emptyList(),
+    val underratedGems: List<ExploreTrackHighlight> = emptyList(),
+    val blogHighlights: List<MusicBlogPost> = emptyList()
 )
 
+@Immutable
 data class OnlineSearchUiState(
     val query: String = "",
     val isSearching: Boolean = false,
     val results: OnlineSearchResults? = null,
     val error: String? = null
 )
+
+@Immutable
+data class LyricsUiState(
+    val isLoading: Boolean = false,
+    val payload: LyricsPayload? = null
+)
+
+enum class SearchEngineMode(val label: String) {
+    SPOTIFY("Spotify"),
+    YOUTUBE("YouTube"),
+    LOCAL("Local")
+}
 
 sealed interface YouTubeExtractUiState {
     data object Idle : YouTubeExtractUiState
@@ -81,10 +111,13 @@ sealed interface YouTubeExtractUiState {
 class AudiofyViewModel @Inject constructor(
     private val repository: AudiofyRepository,
     private val localMediaScanner: LocalMediaScanner,
+    private val mediaDeleteHelper: MediaDeleteHelper,
     private val spotifyEmbedClient: SpotifyEmbedClient,
     private val spotifyChartsClient: SpotifyChartsClient,
+    private val exploreDiscoveryClient: ExploreDiscoveryClient,
     private val spotifyWebApiClient: SpotifyWebApiClient,
     private val youtubeAudioResolver: YouTubeAudioResolver,
+    private val lyricsClient: LyricsClient,
     private val importManager: ImportManager,
     private val playbackController: PlaybackController,
     private val preferences: AudiofyPreferences
@@ -93,7 +126,13 @@ class AudiofyViewModel @Inject constructor(
     private val _uiMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val uiMessages = _uiMessages.asSharedFlow()
 
+    private val _pendingMediaDeleteRequest = MutableStateFlow<Pair<IntentSender, List<TrackEntity>>?>(null)
+    val pendingMediaDeleteRequest: StateFlow<Pair<IntentSender, List<TrackEntity>>?> =
+        _pendingMediaDeleteRequest.asStateFlow()
+
     val playbackState: StateFlow<PlaybackUiState> = playbackController.uiState
+    val playbackPositionMs: StateFlow<Long> = playbackController.positionMs
+    val playbackDurationMs: StateFlow<Long> = playbackController.durationMs
     val equalizerState: StateFlow<EqualizerState> = playbackController.equalizerManager.state
     val scanState: StateFlow<ScanProgressState> = localMediaScanner.scanState
     val scannerSettings: StateFlow<ScannerSettings> = preferences.settings
@@ -158,6 +197,12 @@ class AudiofyViewModel @Inject constructor(
     private val _onlineSearchState = MutableStateFlow(OnlineSearchUiState())
     val onlineSearchState: StateFlow<OnlineSearchUiState> = _onlineSearchState.asStateFlow()
 
+    private val _searchEngineMode = MutableStateFlow(SearchEngineMode.SPOTIFY)
+    val searchEngineMode: StateFlow<SearchEngineMode> = _searchEngineMode.asStateFlow()
+
+    private val _youtubeSearchState = MutableStateFlow(OnlineSearchUiState())
+    val youtubeSearchState: StateFlow<OnlineSearchUiState> = _youtubeSearchState.asStateFlow()
+
     private val _collectionPreview = MutableStateFlow<SpotifyPreviewState>(SpotifyPreviewState.Idle)
     val collectionPreview: StateFlow<SpotifyPreviewState> = _collectionPreview.asStateFlow()
 
@@ -173,7 +218,62 @@ class AudiofyViewModel @Inject constructor(
     private val _youtubeExtractState = MutableStateFlow<YouTubeExtractUiState>(YouTubeExtractUiState.Idle)
     val youtubeExtractState: StateFlow<YouTubeExtractUiState> = _youtubeExtractState.asStateFlow()
 
+    private val _lyricsState = MutableStateFlow(LyricsUiState())
+    val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
+
     private var exploreLoadedOnce = false
+    private var previewResolveJob: Job? = null
+
+    val sortedAllTracks: StateFlow<List<TrackEntity>> = combine(allTracks, _sortOrder) { list, order ->
+        sortTracks(list, order)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val sortedDownloadedTracks: StateFlow<List<TrackEntity>> = combine(downloadedTracks, _sortOrder) { list, order ->
+        sortTracks(list, order)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val sortedLocalTracks: StateFlow<List<TrackEntity>> = combine(localTracks, _sortOrder) { list, order ->
+        sortTracks(list, order)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val downloadedBySpotifyId: StateFlow<Map<String, TrackEntity>> = downloadedTracks
+        .map { list -> list.mapNotNull { t -> t.spotifyTrackId?.let { id -> id to t } }.toMap() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val activeDownloadIds: StateFlow<Set<String>> = activeDownloadJobs
+        .map { list -> list.map { it.spotifyTrackId }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    init {
+        // Automatically fetch synced lyrics whenever active track changes
+        viewModelScope.launch {
+            playbackState
+                .map { it.currentTrack }
+                .distinctUntilChanged { a, b -> a?.trackId == b?.trackId && a?.title == b?.title }
+                .collect { track ->
+                    if (track == null) {
+                        _lyricsState.value = LyricsUiState()
+                    } else {
+                        _lyricsState.value = LyricsUiState(isLoading = true, payload = null)
+                        val key = track.spotifyTrackId?.takeIf { it.isNotBlank() } ?: track.trackId
+                        val payload = runCatching {
+                            lyricsClient.fetchLyrics(
+                                trackKey = key,
+                                title = track.title,
+                                artist = track.artist,
+                                durationMs = track.durationMs
+                            )
+                        }.getOrNull()
+                        _lyricsState.value = LyricsUiState(isLoading = false, payload = payload)
+                    }
+                }
+        }
+        viewModelScope.launch {
+            playbackController.previewReplayRequests.collect { request ->
+                previewOnlineSong(request)
+            }
+        }
+    }
 
     val filteredSearchTracks: StateFlow<List<TrackEntity>> = combine(
         _searchQuery,
@@ -219,14 +319,21 @@ class AudiofyViewModel @Inject constructor(
     fun handleIncomingSpotifyShare(sharedText: String) {
         val spotifyToken = SpotifyEmbedClient.extractFirstSpotifyToken(sharedText)
         if (spotifyToken != null) {
+            _searchEngineMode.value = SearchEngineMode.SPOTIFY
             _spotifyUrlInput.value = spotifyToken
             fetchSpotifyPreview(spotifyToken)
             return
         }
         val ytUrl = YouTubeAudioResolver.extractFirstYouTubeUrl(sharedText)
         if (ytUrl != null) {
-            openYouTubeExtractor(ytUrl)
+            _searchEngineMode.value = SearchEngineMode.YOUTUBE
+            _youtubeUrlInput.value = ytUrl
+            submitYouTubeSearchOrLink(ytUrl)
         }
+    }
+
+    fun setSearchEngineMode(mode: SearchEngineMode) {
+        _searchEngineMode.value = mode
     }
 
     fun fetchSpotifyPreview(url: String = _spotifyUrlInput.value) {
@@ -238,13 +345,35 @@ class AudiofyViewModel @Inject constructor(
         viewModelScope.launch {
             _spotifyPreview.value = SpotifyPreviewState.Loading
             runCatching {
-                spotifyEmbedClient.extractMetadata(target)
+                extractSpotifyMetadataWithFallback(target)
             }.onSuccess { meta ->
                 _spotifyPreview.value = SpotifyPreviewState.Ready(meta)
             }.onFailure { err ->
                 _spotifyPreview.value = SpotifyPreviewState.Error(
                     err.message ?: "Unable to read Spotify metadata."
                 )
+            }
+        }
+    }
+
+    private suspend fun extractSpotifyMetadataWithFallback(rawUrl: String): SpotifyMetadata {
+        return runCatching {
+            spotifyEmbedClient.extractMetadata(rawUrl)
+        }.getOrElse { embedErr ->
+            val cfg = preferences.settings.value
+            val parsed = SpotifyEmbedClient.parseSpotifyUrl(rawUrl)
+            if (cfg.hasSpotifyApiCredentials && parsed != null) {
+                runCatching {
+                    spotifyWebApiClient.fetchCollectionMetadata(
+                        entityType = parsed.first,
+                        entityId = parsed.second,
+                        originalUrl = rawUrl,
+                        clientId = cfg.spotifyClientId,
+                        clientSecret = cfg.spotifyClientSecret
+                    )
+                }.getOrElse { throw embedErr }
+            } else {
+                throw embedErr
             }
         }
     }
@@ -267,10 +396,16 @@ class AudiofyViewModel @Inject constructor(
         }
     }
 
-    fun resyncSpotifyPlaylist(spotifyUrl: String) {
+    fun resyncSpotifyPlaylist(playlistUrl: String) {
         viewModelScope.launch {
             runCatching {
-                val meta = spotifyEmbedClient.extractMetadata(spotifyUrl)
+                val meta = if (YouTubeAudioResolver.isYouTubeUrl(playlistUrl)) {
+                    withContext(Dispatchers.IO) {
+                        youtubeAudioResolver.extractCatalogPlaylistMetadata(playlistUrl)
+                    }
+                } else {
+                    spotifyEmbedClient.extractMetadata(playlistUrl)
+                }
                 importManager.enqueueSpotifyImport(meta)
                 meta
             }.onSuccess { meta ->
@@ -373,9 +508,59 @@ class AudiofyViewModel @Inject constructor(
         }
     }
 
+    fun addTracksToPlaylist(playlistId: String, trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.addTracksToPlaylist(playlistId, trackIds)
+            _uiMessages.tryEmit("Added ${trackIds.size} song${if (trackIds.size == 1) "" else "s"} to playlist")
+        }
+    }
+
     fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
         viewModelScope.launch {
             repository.removeTrackFromPlaylist(playlistId, trackId)
+        }
+    }
+
+    fun removeTracksFromPlaylist(playlistId: String, trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.removeTracksFromPlaylist(playlistId, trackIds)
+            _uiMessages.tryEmit("Removed ${trackIds.size} song${if (trackIds.size == 1) "" else "s"} from playlist")
+        }
+    }
+
+    fun deleteTracks(tracks: List<TrackEntity>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            val result = mediaDeleteHelper.deleteTracksFromStorage(tracks)
+            if (result.deletedTrackIds.isNotEmpty()) {
+                repository.deleteTracksByIds(result.deletedTrackIds)
+                playbackController.removeTracksFromQueue(result.deletedTrackIds.toSet())
+            }
+            if (result.pendingConfirmation != null && result.pendingTracks.isNotEmpty()) {
+                _pendingMediaDeleteRequest.value = result.pendingConfirmation to result.pendingTracks
+            } else if (result.deletedTrackIds.isNotEmpty()) {
+                val n = result.deletedTrackIds.size
+                _uiMessages.tryEmit("Deleted $n song${if (n == 1) "" else "s"}")
+            } else {
+                _uiMessages.tryEmit("Could not delete selected files from storage")
+            }
+        }
+    }
+
+    fun onMediaDeleteConsentResult(granted: Boolean) {
+        val pending = _pendingMediaDeleteRequest.value ?: return
+        _pendingMediaDeleteRequest.value = null
+        if (!granted) {
+            _uiMessages.tryEmit("Storage delete cancelled")
+            return
+        }
+        val ids = pending.second.map { it.trackId }
+        viewModelScope.launch {
+            repository.deleteTracksByIds(ids)
+            playbackController.removeTracksFromQueue(ids.toSet())
+            _uiMessages.tryEmit("Deleted ${ids.size} song${if (ids.size == 1) "" else "s"}")
         }
     }
 
@@ -398,21 +583,36 @@ class AudiofyViewModel @Inject constructor(
     }
 
     fun loadExplore(forceRefresh: Boolean = false) {
-        if (exploreLoadedOnce && !forceRefresh && _exploreState.value.charts.topTracks.isNotEmpty()) return
+        val current = _exploreState.value
+        if (exploreLoadedOnce && !forceRefresh && current.charts.topTracks.isNotEmpty()) return
         exploreLoadedOnce = true
         viewModelScope.launch {
-            _exploreState.value = _exploreState.value.copy(isLoading = true, error = null)
+            _exploreState.value = current.copy(isLoading = true, isLoadingDiscovery = true, error = null)
             val chartsDeferred = async { runCatching { spotifyChartsClient.fetchGlobalCharts() } }
             val curatedDeferred = async { runCatching { spotifyChartsClient.fetchCuratedPlaylists() } }
+            val discoveryDeferred = async { runCatching { exploreDiscoveryClient.fetchAllDiscoveryRows() } }
 
             val chartsRes = chartsDeferred.await()
             val curatedRes = curatedDeferred.await()
 
-            _exploreState.value = ExploreUiState(
+            _exploreState.value = _exploreState.value.copy(
                 isLoading = false,
                 error = chartsRes.exceptionOrNull()?.message,
                 charts = chartsRes.getOrDefault(_exploreState.value.charts),
                 curatedPlaylists = curatedRes.getOrDefault(_exploreState.value.curatedPlaylists)
+            )
+
+            val discovery = discoveryDeferred.await().getOrNull()
+            _exploreState.value = _exploreState.value.copy(
+                isLoadingDiscovery = false,
+                mostPlayedOnSpotify = discovery?.mostPlayedOnSpotify?.takeIf { it.isNotEmpty() }
+                    ?: _exploreState.value.mostPlayedOnSpotify,
+                allTimeFavorites = discovery?.allTimeFavorites?.takeIf { it.isNotEmpty() }
+                    ?: _exploreState.value.allTimeFavorites,
+                underratedGems = discovery?.underratedGems?.takeIf { it.isNotEmpty() }
+                    ?: _exploreState.value.underratedGems,
+                blogHighlights = discovery?.blogHighlights?.takeIf { it.isNotEmpty() }
+                    ?: _exploreState.value.blogHighlights
             )
         }
     }
@@ -427,14 +627,17 @@ class AudiofyViewModel @Inject constructor(
 
         if (SpotifyEmbedClient.isSpotifyUrl(query)) {
             _spotifyUrlInput.value = query
-            openCollectionPreview(query, isSpotify = true)
+            fetchSpotifyPreview(query)
             return
         }
         if (YouTubeAudioResolver.isYouTubeUrl(query)) {
-            openYouTubeExtractor(query)
+            _searchEngineMode.value = SearchEngineMode.YOUTUBE
+            _youtubeUrlInput.value = query
+            submitYouTubeSearchOrLink(query)
             return
         }
 
+        _spotifyPreview.value = SpotifyPreviewState.Idle
         viewModelScope.launch {
             _onlineSearchState.value = _onlineSearchState.value.copy(
                 query = query,
@@ -447,10 +650,10 @@ class AudiofyViewModel @Inject constructor(
                     runCatching {
                         spotifyWebApiClient.search(query, cfg.spotifyClientId, cfg.spotifyClientSecret)
                     }.getOrElse {
-                        withContext(Dispatchers.IO) { youtubeAudioResolver.searchOnlineCatalog(query) }
+                        youtubeAudioResolver.searchMusicCatalog(query)
                     }
                 } else {
-                    withContext(Dispatchers.IO) { youtubeAudioResolver.searchOnlineCatalog(query) }
+                    youtubeAudioResolver.searchMusicCatalog(query)
                 }
             }
 
@@ -471,12 +674,63 @@ class AudiofyViewModel @Inject constructor(
         }
     }
 
+    fun updateYouTubeSearchQuery(query: String) {
+        _youtubeUrlInput.value = query
+        _youtubeSearchState.value = _youtubeSearchState.value.copy(query = query)
+    }
+
+    fun submitYouTubeSearchOrLink(rawInput: String = _youtubeUrlInput.value) {
+        val trimmed = rawInput.trim()
+        if (trimmed.isBlank()) {
+            _youtubeExtractState.value = YouTubeExtractUiState.Error("Search a song or paste a YouTube song/playlist link.")
+            return
+        }
+
+        if (YouTubeAudioResolver.isYouTubeUrl(trimmed)) {
+            _youtubeSearchState.value = _youtubeSearchState.value.copy(query = trimmed, isSearching = false, error = null)
+            extractYouTubeLink(trimmed)
+            return
+        }
+
+        // Keyword search directly on YouTube (VIDEOS + PLAYLISTS in parallel)
+        _youtubeExtractState.value = YouTubeExtractUiState.Idle
+        viewModelScope.launch {
+            _youtubeSearchState.value = _youtubeSearchState.value.copy(
+                query = trimmed,
+                isSearching = true,
+                error = null
+            )
+            runCatching {
+                youtubeAudioResolver.searchYouTube(trimmed)
+            }.onSuccess { res ->
+                _youtubeSearchState.value = _youtubeSearchState.value.copy(
+                    isSearching = false,
+                    results = res,
+                    error = if (res.tracks.isEmpty() && res.playlists.isEmpty() && res.albums.isEmpty()) {
+                        "No YouTube songs or playlists found for \"$trimmed\"."
+                    } else null
+                )
+            }.onFailure { err ->
+                _youtubeSearchState.value = _youtubeSearchState.value.copy(
+                    isSearching = false,
+                    error = err.message ?: "YouTube search failed"
+                )
+            }
+        }
+    }
+
+    fun clearYouTubeSearch() {
+        _youtubeUrlInput.value = ""
+        _youtubeSearchState.value = OnlineSearchUiState()
+        _youtubeExtractState.value = YouTubeExtractUiState.Idle
+    }
+
     fun openCollectionPreview(url: String, isSpotify: Boolean = true) {
         viewModelScope.launch {
             _collectionPreview.value = SpotifyPreviewState.Loading
             runCatching {
                 if (isSpotify) {
-                    spotifyEmbedClient.extractMetadata(url)
+                    extractSpotifyMetadataWithFallback(url)
                 } else {
                     withContext(Dispatchers.IO) {
                         youtubeAudioResolver.extractCatalogPlaylistMetadata(url)
@@ -512,6 +766,36 @@ class AudiofyViewModel @Inject constructor(
                 sourceUrl = item.spotifyUrl
             )
             _uiMessages.tryEmit("Downloading \"${item.title}\"...")
+        }
+    }
+
+    fun downloadExploreHighlight(item: ExploreTrackHighlight) {
+        viewModelScope.launch {
+            importManager.enqueueSingleTrack(
+                title = item.title,
+                artist = item.artist,
+                trackId = item.id,
+                durationMs = item.durationMs,
+                coverUrl = item.coverUrl,
+                sourceUrl = item.sourceUrl
+            )
+            _uiMessages.tryEmit("Downloading \"${item.title}\"...")
+        }
+    }
+
+    fun downloadBlogPick(post: MusicBlogPost) {
+        val songTitle = post.trackTitle.ifBlank { post.headline }
+        val artist = post.artistName.ifBlank { post.sourceName }
+        viewModelScope.launch {
+            importManager.enqueueSingleTrack(
+                title = songTitle,
+                artist = artist,
+                trackId = post.id,
+                durationMs = 0L,
+                coverUrl = post.coverUrl,
+                sourceUrl = ""
+            )
+            _uiMessages.tryEmit("Downloading \"$songTitle\"...")
         }
     }
 
@@ -630,6 +914,49 @@ class AudiofyViewModel @Inject constructor(
         _showYouTubeExtractor.value = false
         _youtubeExtractState.value = YouTubeExtractUiState.Idle
         openCollectionPreview(playlistUrl, isSpotify = false)
+    }
+
+    fun previewOnlineSong(request: PreviewTrackRequest) {
+        previewResolveJob?.cancel()
+        previewResolveJob = viewModelScope.launch {
+            playbackController.setResolvingPreview(request)
+            runCatching {
+                val fastSpotifyPreview = request.spotifyPreviewUrl.takeIf { it.isNotBlank() }
+                if (fastSpotifyPreview != null) {
+                    fastSpotifyPreview
+                } else {
+                    withContext(Dispatchers.IO) {
+                        youtubeAudioResolver.resolvePreviewStream(
+                            trackId = request.id,
+                            title = request.title,
+                            artist = request.artist,
+                            expectedDurationMs = request.durationMs,
+                            directSourceUrl = request.sourceUrl
+                        ).streamUrl
+                    }
+                }
+            }.onSuccess { streamUrl ->
+                playbackController.playOnlinePreview(request, streamUrl)
+            }.onFailure { err ->
+                playbackController.clearPreviewLoading()
+                _uiMessages.tryEmit("Preview unavailable: ${err.message ?: "Stream error"}")
+            }
+        }
+    }
+
+    fun downloadCurrentPreview() {
+        val req = playbackState.value.previewRequest ?: return
+        viewModelScope.launch {
+            importManager.enqueueSingleTrack(
+                title = req.title,
+                artist = req.artist,
+                trackId = req.id,
+                durationMs = req.durationMs,
+                coverUrl = req.coverUrl,
+                sourceUrl = req.sourceUrl
+            )
+            _uiMessages.tryEmit("Downloading \"${req.title}\"...")
+        }
     }
 
     fun sortTracks(tracks: List<TrackEntity>, order: SortOrder): List<TrackEntity> = when (order) {

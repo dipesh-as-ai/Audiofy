@@ -36,12 +36,20 @@ class ImportManager @Inject constructor(
     suspend fun enqueueSpotifyImport(metadata: SpotifyMetadata): String = withContext(Dispatchers.IO) {
         val batchId = UUID.randomUUID().toString()
         val isCollection = metadata.type != SpotifyEntityType.TRACK
-        val folderName = if (isCollection) metadata.title else "Spotify Singles"
+        val isYouTubeSource = YouTubeAudioResolver.isYouTubeUrl(metadata.originalUrl) ||
+            metadata.id.startsWith("ytpl_") ||
+            metadata.id.startsWith("yt_")
+        val folderName = when {
+            isCollection -> metadata.title
+            isYouTubeSource -> "YouTube Singles"
+            else -> "Spotify Singles"
+        }
 
         var targetPlaylistId: String? = null
         if (isCollection) {
             val existingPlaylist = playlistDao.getBySpotifyPlaylistId(metadata.id)
-            val playlistId = existingPlaylist?.playlistId ?: "sp_pl_${metadata.id}"
+            val playlistId = existingPlaylist?.playlistId
+                ?: if (isYouTubeSource) "yt_pl_${metadata.id}" else "sp_pl_${metadata.id}"
             targetPlaylistId = playlistId
 
             val coverFile = mediaStoreWriter.getArtworkCacheFile("pl_${metadata.id}")
@@ -58,9 +66,11 @@ class ImportManager @Inject constructor(
                     playlistId = playlistId,
                     spotifyPlaylistId = metadata.id,
                     name = metadata.title,
-                    description = metadata.subtitle.ifBlank { "Imported from Spotify" },
+                    description = metadata.subtitle.ifBlank {
+                        if (isYouTubeSource) "Imported from YouTube" else "Imported from Spotify"
+                    },
                     coverImagePath = coverUri,
-                    source = PlaylistSource.SPOTIFY_IMPORT,
+                    source = if (isYouTubeSource) PlaylistSource.YOUTUBE_IMPORT else PlaylistSource.SPOTIFY_IMPORT,
                     spotifyUrl = metadata.originalUrl,
                     createdAt = existingPlaylist?.createdAt ?: System.currentTimeMillis(),
                     updatedAt = System.currentTimeMillis()
