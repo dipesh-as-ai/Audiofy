@@ -244,7 +244,7 @@ private fun CollectionDetailScaffold(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBg),
-        contentPadding = PaddingValues(bottom = 140.dp)
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
             Column(

@@ -270,7 +270,7 @@ fun LibraryScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 140.dp)
+            contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             when (activeFilter) {
                 LibraryFilter.ALL -> {

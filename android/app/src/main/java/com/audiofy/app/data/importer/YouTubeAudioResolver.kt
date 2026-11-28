@@ -22,12 +22,15 @@ import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.AudioTrackType
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.VideoStream
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -176,8 +179,7 @@ class YouTubeAudioResolver @Inject constructor(
             isYouTubeUrl(directSourceUrl) &&
             !isYouTubePlaylistUrl(directSourceUrl)
         ) {
-            runCatching { resolveDirectVideoStream(directSourceUrl, title) }
-                .getOrElse { resolveBestAudioOrMp4Stream(title, artist, expectedDurationMs) }
+            resolveDirectVideoStream(directSourceUrl, title)
         } else {
             resolveBestAudioOrMp4Stream(title, artist, expectedDurationMs)
         }
@@ -186,14 +188,29 @@ class YouTubeAudioResolver @Inject constructor(
     }
 
     /**
-     * Fast path when we already know the exact YouTube video URL (skips search completely).
+     * Resolves an exact YouTube video URL directly without substituting another search result.
+     * Retries once cleanly on transient extraction failures.
      */
     fun resolveDirectVideoStream(videoUrl: String, fallbackTitle: String): ResolvedStream {
         ensureInitialized()
         val normalized = normalizeVideoUrl(videoUrl)
-        val info = StreamInfo.getInfo(ServiceList.YouTube, normalized)
-        return selectPreferredStream(info, fallbackTitle)
-            ?: throw IllegalStateException("No M4A or MP4 audio stream available for $normalized")
+        var lastError: Throwable? = null
+        repeat(2) { attempt ->
+            val attemptResult = runCatching {
+                val info = StreamInfo.getInfo(ServiceList.YouTube, normalized)
+                selectPreferredStream(info, fallbackTitle)
+                    ?: throw IllegalStateException("No original audio stream available for $normalized")
+            }
+            attemptResult.onSuccess { return it }
+            lastError = attemptResult.exceptionOrNull()
+            if (attempt == 0) {
+                Thread.sleep(250L)
+            }
+        }
+        throw IllegalStateException(
+            "Failed to load audio for this YouTube video ($normalized): ${lastError?.message.orEmpty()}".trim(),
+            lastError
+        )
     }
 
     fun resolveBestAudioOrMp4Stream(
@@ -222,7 +239,7 @@ class YouTubeAudioResolver @Inject constructor(
                 extractor.fetchPage()
                 extractor.initialPage.items
                     .filterIsInstance<StreamInfoItem>()
-                    .take(5)
+                    .take(8)
             } catch (t: Throwable) {
                 lastError = t
                 emptyList()
@@ -230,11 +247,12 @@ class YouTubeAudioResolver @Inject constructor(
 
             if (items.isEmpty()) continue
 
-            val ranked = items.sortedBy { item ->
-                if (expectedSec > 0 && item.duration > 0) {
-                    abs(item.duration - expectedSec)
-                } else 0L
-            }
+            val ranked = rankSearchCandidates(
+                items = items,
+                expectedTitle = title,
+                expectedArtist = artist,
+                expectedDurationMs = expectedDurationMs
+            )
 
             for (candidate in ranked.take(3)) {
                 if (expectedSec > 20 && candidate.duration > 0 && abs(candidate.duration - expectedSec) > 150) {
@@ -452,25 +470,41 @@ class YouTubeAudioResolver @Inject constructor(
         selectPreferredFromLists(
             audioStreams = info.audioStreams,
             videoStreams = info.videoStreams,
-            title = info.name.ifBlank { fallbackTitle }
+            title = info.name.ifBlank { fallbackTitle },
+            videoDefaultLocale = info.languageInfo
         )
 
     internal fun selectPreferredFromLists(
         audioStreams: List<AudioStream>,
         videoStreams: List<VideoStream>,
-        title: String
+        title: String,
+        videoDefaultLocale: Locale? = null
     ): ResolvedStream? {
-        val bestM4a = selectBestM4aAudioStream(audioStreams)
-        if (bestM4a != null) {
-            return ResolvedStream(
-                streamUrl = bestM4a.content,
-                averageBitrate = bestM4a.averageBitrate,
-                formatSuffix = "m4a",
-                matchedTitle = title,
-                isMp4Fallback = false
-            )
+        val comparator = audioStreamComparator(videoDefaultLocale)
+        val validAudio = audioStreams.filter { !it.content.isNullOrBlank() }
+
+        // 1. Original / non-dubbed M4A
+        val bestOriginalM4a = validAudio
+            .filter { it.format == MediaFormat.M4A && !isDubbedOrDescriptive(it) }
+            .maxWithOrNull(comparator)
+        if (bestOriginalM4a != null) {
+            return bestOriginalM4a.toResolvedStream(title, defaultSuffix = "m4a")
         }
 
+        // 2. Original / non-dubbed WEBMA / OPUS audio (preferred over progressive MP4 so multi-lang videos stay in native voice)
+        val bestOriginalWebm = validAudio
+            .filter { it.format in WEBMA_OR_OPUS_FORMATS && !isDubbedOrDescriptive(it) }
+            .maxWithOrNull(comparator)
+        if (bestOriginalWebm != null) {
+            val suffix = if (bestOriginalWebm.format == MediaFormat.OPUS) {
+                "opus"
+            } else {
+                bestOriginalWebm.format?.suffix?.ifBlank { "webm" } ?: "webm"
+            }
+            return bestOriginalWebm.toResolvedStream(title, defaultSuffix = suffix)
+        }
+
+        // 3. Progressive MP4 fallback
         val bestMp4 = selectHighestProgressiveMp4(videoStreams)
         if (bestMp4 != null) {
             return ResolvedStream(
@@ -482,26 +516,150 @@ class YouTubeAudioResolver @Inject constructor(
             )
         }
 
-        val anyAudio = audioStreams
-            .filter { !it.content.isNullOrBlank() }
-            .maxByOrNull { it.averageBitrate }
+        // 4. Last-resort fallback: highest-ranked available audio stream (preferring any non-dubbed format first)
+        val anyAudio = validAudio.maxWithOrNull(comparator)
         if (anyAudio != null) {
-            return ResolvedStream(
-                streamUrl = anyAudio.content,
-                averageBitrate = anyAudio.averageBitrate,
-                formatSuffix = anyAudio.format?.suffix ?: "webm",
-                matchedTitle = title,
-                isMp4Fallback = false
+            return anyAudio.toResolvedStream(
+                title = title,
+                defaultSuffix = anyAudio.format?.suffix?.ifBlank { "webm" } ?: "webm"
             )
         }
 
         return null
     }
 
-    private fun selectBestM4aAudioStream(streams: List<AudioStream>): AudioStream? =
-        streams
-            .filter { it.format == MediaFormat.M4A && !it.content.isNullOrBlank() }
-            .maxByOrNull { it.averageBitrate }
+    internal fun rankSearchCandidates(
+        items: List<StreamInfoItem>,
+        expectedTitle: String,
+        expectedArtist: String,
+        expectedDurationMs: Long
+    ): List<StreamInfoItem> = items.sortedByDescending { item ->
+        scoreSearchCandidate(
+            candidateTitle = item.name.orEmpty(),
+            candidateUploader = item.uploaderName,
+            candidateDurationSec = item.duration,
+            expectedTitle = expectedTitle,
+            expectedArtist = expectedArtist,
+            expectedDurationMs = expectedDurationMs
+        )
+    }
+
+    internal fun scoreSearchCandidate(
+        candidateTitle: String,
+        candidateUploader: String?,
+        candidateDurationSec: Long,
+        expectedTitle: String,
+        expectedArtist: String,
+        expectedDurationMs: Long
+    ): Int {
+        val titleLower = candidateTitle.lowercase(Locale.US)
+        val uploaderLower = candidateUploader.orEmpty().lowercase(Locale.US)
+        val expectedTitleLower = expectedTitle.trim().lowercase(Locale.US)
+        val expectedArtistLower = expectedArtist.trim().lowercase(Locale.US)
+        val queryCombined = "$expectedTitleLower $expectedArtistLower"
+
+        var score = 0
+
+        if (expectedTitleLower.isNotBlank() && titleLower.contains(expectedTitleLower)) {
+            score += 70
+        }
+
+        val titleTokens = tokenizeForMatch(expectedTitleLower)
+        if (titleTokens.isNotEmpty()) {
+            val matchedTokens = titleTokens.count { token -> titleLower.contains(token) }
+            score += (matchedTokens * 90) / titleTokens.size
+        }
+
+        val primaryArtist = expectedArtistLower
+            .split(",", "&", "feat.", "ft.")
+            .firstOrNull()?.trim().orEmpty()
+        if (primaryArtist.length >= 2 &&
+            (titleLower.contains(primaryArtist) || uploaderLower.contains(primaryArtist))
+        ) {
+            score += 55
+        }
+
+        val penalizedTerms = listOf(
+            "dubbed",
+            "auto-dubbed",
+            "hindi version",
+            "english ver",
+            "english cover",
+            "cover",
+            "karaoke",
+            "reaction",
+            "tutorial"
+        )
+        for (term in penalizedTerms) {
+            if (!queryCombined.contains(term) && titleLower.contains(term)) {
+                score -= 120
+            }
+        }
+
+        val expectedSec = expectedDurationMs / 1000L
+        if (expectedSec > 0 && candidateDurationSec > 0) {
+            val delta = abs(candidateDurationSec - expectedSec)
+            score += when {
+                delta <= 3L -> 50
+                delta <= 10L -> 35
+                delta <= 25L -> 15
+                delta <= 60L -> 0
+                else -> -minOf(90, delta.toInt())
+            }
+        }
+
+        return score
+    }
+
+    private fun tokenizeForMatch(text: String): List<String> =
+        text.split(Regex("[^\\p{L}\\p{N}]+"))
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+            .distinct()
+
+    private fun AudioStream.toResolvedStream(title: String, defaultSuffix: String): ResolvedStream =
+        ResolvedStream(
+            streamUrl = content,
+            averageBitrate = averageBitrate,
+            formatSuffix = format?.suffix?.ifBlank { defaultSuffix } ?: defaultSuffix,
+            matchedTitle = title,
+            isMp4Fallback = false
+        )
+
+    private fun audioStreamComparator(videoDefaultLocale: Locale?): Comparator<AudioStream> =
+        compareBy<AudioStream> { audioOriginTier(it) }
+            .thenBy { if (!isDubbedOrDescriptive(it) && localeMatchesDefault(it.audioLocale, videoDefaultLocale)) 1 else 0 }
+            .thenBy { if (it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP || it.isUrl) 1 else 0 }
+            .thenBy { it.averageBitrate }
+
+    private fun audioOriginTier(stream: AudioStream): Int {
+        if (isDubbedOrDescriptive(stream)) return 0
+        return when (stream.audioTrackType) {
+            AudioTrackType.ORIGINAL -> 3
+            null -> 2
+            else -> 1
+        }
+    }
+
+    private fun isDubbedOrDescriptive(stream: AudioStream): Boolean {
+        val type = stream.audioTrackType
+        if (type == AudioTrackType.DUBBED || type == AudioTrackType.DESCRIPTIVE) {
+            return true
+        }
+        val trackName = stream.audioTrackName.orEmpty().lowercase(Locale.US)
+        if (trackName.isBlank()) return false
+        return trackName.contains("dubbed") ||
+            trackName.contains("auto-dub") ||
+            trackName.contains("descriptive") ||
+            trackName.contains("audio description")
+    }
+
+    private fun localeMatchesDefault(audioLocale: Locale?, defaultLocale: Locale?): Boolean {
+        if (audioLocale == null || defaultLocale == null) return false
+        val audioLang = audioLocale.language
+        val defaultLang = defaultLocale.language
+        return audioLang.isNotBlank() && audioLang.equals(defaultLang, ignoreCase = true)
+    }
 
     private fun selectHighestProgressiveMp4(streams: List<VideoStream>): VideoStream? =
         streams
@@ -641,6 +799,11 @@ class YouTubeAudioResolver @Inject constructor(
     }
 
     companion object {
+        private val WEBMA_OR_OPUS_FORMATS = setOf(
+            MediaFormat.WEBMA,
+            MediaFormat.WEBMA_OPUS,
+            MediaFormat.OPUS
+        )
         private val YOUTUBE_URL_REGEX = Regex(
             """https?://(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)/[^\s]+""",
             RegexOption.IGNORE_CASE

@@ -9,10 +9,12 @@ import org.junit.Test
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.VideoStream
+import java.util.Locale
 
 class YouTubeAudioResolverTest {
 
@@ -58,13 +60,55 @@ class YouTubeAudioResolverTest {
     }
 
     @Test
-    fun `falls back to highest progressive MP4 when M4A is unavailable`() {
+    fun `prefers non-dubbed WEBMA audio over progressive MP4 when M4A is unavailable`() {
         val webmAudio = AudioStream.Builder()
             .setId("251")
             .setContent("https://example.com/opus.webm", true)
             .setMediaFormat(MediaFormat.WEBMA)
             .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
             .setAverageBitrate(160)
+            .build()
+
+        val mp4VideoOnly1080 = VideoStream.Builder()
+            .setId("137")
+            .setContent("https://example.com/1080p_video_only.mp4", true)
+            .setMediaFormat(MediaFormat.MPEG_4)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setIsVideoOnly(true)
+            .setResolution("1080p")
+            .build()
+
+        val mp4Progressive720 = VideoStream.Builder()
+            .setId("22")
+            .setContent("https://example.com/720p.mp4", true)
+            .setMediaFormat(MediaFormat.MPEG_4)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setIsVideoOnly(false)
+            .setResolution("720p")
+            .build()
+
+        val resolved = resolver.selectPreferredFromLists(
+            audioStreams = listOf(webmAudio),
+            videoStreams = listOf(mp4VideoOnly1080, mp4Progressive720),
+            title = "Fallback Song"
+        )
+
+        assertNotNull(resolved)
+        assertEquals("https://example.com/opus.webm", resolved!!.streamUrl)
+        assertEquals("webm", resolved.formatSuffix)
+        assertFalse(resolved.isMp4Fallback)
+    }
+
+    @Test
+    fun `falls back to highest progressive MP4 when original M4A and WEBMA are unavailable`() {
+        val dubbedM4a = AudioStream.Builder()
+            .setId("140-de")
+            .setContent("https://example.com/de_dubbed.m4a", true)
+            .setMediaFormat(MediaFormat.M4A)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setAudioTrackType(AudioTrackType.DUBBED)
+            .setAudioTrackName("German (dubbed-auto)")
+            .setAverageBitrate(128)
             .build()
 
         val mp4VideoOnly1080 = VideoStream.Builder()
@@ -95,15 +139,181 @@ class YouTubeAudioResolverTest {
             .build()
 
         val resolved = resolver.selectPreferredFromLists(
-            audioStreams = listOf(webmAudio),
+            audioStreams = listOf(dubbedM4a),
             videoStreams = listOf(mp4VideoOnly1080, mp4Progressive360, mp4Progressive720),
-            title = "Fallback Song"
+            title = "MP4 Fallback Song"
         )
 
         assertNotNull(resolved)
         assertEquals("https://example.com/720p.mp4", resolved!!.streamUrl)
         assertEquals("mp4", resolved.formatSuffix)
         assertTrue(resolved.isMp4Fallback)
+    }
+
+    @Test
+    fun `skips AI dubbed M4A streams and picks ORIGINAL track even at equal bitrate`() {
+        val dubbedGerman = AudioStream.Builder()
+            .setId("140-d1")
+            .setContent("https://example.com/de_dubbed.m4a", true)
+            .setMediaFormat(MediaFormat.M4A)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setAudioTrackType(AudioTrackType.DUBBED)
+            .setAudioTrackName("German - dubbed-auto")
+            .setAudioLocale(Locale.GERMAN)
+            .setAverageBitrate(128)
+            .build()
+
+        val dubbedHindi = AudioStream.Builder()
+            .setId("140-d2")
+            .setContent("https://example.com/hi_dubbed.m4a", true)
+            .setMediaFormat(MediaFormat.M4A)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setAudioTrackType(AudioTrackType.DUBBED)
+            .setAudioTrackName("Hindi - dubbed-auto")
+            .setAudioLocale(Locale("hi"))
+            .setAverageBitrate(192)
+            .build()
+
+        val originalEnglish = AudioStream.Builder()
+            .setId("140-orig")
+            .setContent("https://example.com/original.m4a", true)
+            .setMediaFormat(MediaFormat.M4A)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setAudioTrackType(AudioTrackType.ORIGINAL)
+            .setAudioTrackName("English original")
+            .setAudioLocale(Locale.ENGLISH)
+            .setAverageBitrate(128)
+            .build()
+
+        val resolved = resolver.selectPreferredFromLists(
+            audioStreams = listOf(dubbedGerman, dubbedHindi, originalEnglish),
+            videoStreams = emptyList(),
+            title = "Motivational Edit",
+            videoDefaultLocale = Locale.ENGLISH
+        )
+
+        assertNotNull(resolved)
+        assertEquals("https://example.com/original.m4a", resolved!!.streamUrl)
+        assertEquals("m4a", resolved.formatSuffix)
+    }
+
+    @Test
+    fun `prefers ORIGINAL WEBMA over dubbed M4A when M4A is only dubbed`() {
+        val dubbedM4a = AudioStream.Builder()
+            .setId("140-d")
+            .setContent("https://example.com/es_dubbed.m4a", true)
+            .setMediaFormat(MediaFormat.M4A)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setAudioTrackType(AudioTrackType.DUBBED)
+            .setAudioTrackName("Spanish (auto-dubbed)")
+            .setAverageBitrate(128)
+            .build()
+
+        val originalWebm = AudioStream.Builder()
+            .setId("251-orig")
+            .setContent("https://example.com/original_ja.webm", true)
+            .setMediaFormat(MediaFormat.WEBMA)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setAudioTrackType(AudioTrackType.ORIGINAL)
+            .setAudioLocale(Locale.JAPANESE)
+            .setAverageBitrate(128)
+            .build()
+
+        val mp4Progressive = VideoStream.Builder()
+            .setId("22")
+            .setContent("https://example.com/720p.mp4", true)
+            .setMediaFormat(MediaFormat.MPEG_4)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setIsVideoOnly(false)
+            .setResolution("720p")
+            .build()
+
+        val resolved = resolver.selectPreferredFromLists(
+            audioStreams = listOf(dubbedM4a, originalWebm),
+            videoStreams = listOf(mp4Progressive),
+            title = "Sparkle",
+            videoDefaultLocale = Locale.JAPANESE
+        )
+
+        assertNotNull(resolved)
+        assertEquals("https://example.com/original_ja.webm", resolved!!.streamUrl)
+        assertEquals("webm", resolved.formatSuffix)
+        assertFalse(resolved.isMp4Fallback)
+    }
+
+    @Test
+    fun `matches videoDefaultLocale when multiple non-dubbed tracks share bitrate`() {
+        val englishAlt = AudioStream.Builder()
+            .setId("140-en")
+            .setContent("https://example.com/en.m4a", true)
+            .setMediaFormat(MediaFormat.M4A)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setAudioTrackType(AudioTrackType.ORIGINAL)
+            .setAudioLocale(Locale.ENGLISH)
+            .setAverageBitrate(128)
+            .build()
+
+        val japaneseNative = AudioStream.Builder()
+            .setId("140-ja")
+            .setContent("https://example.com/ja.m4a", true)
+            .setMediaFormat(MediaFormat.M4A)
+            .setDeliveryMethod(DeliveryMethod.PROGRESSIVE_HTTP)
+            .setAudioTrackType(AudioTrackType.ORIGINAL)
+            .setAudioLocale(Locale.JAPANESE)
+            .setAverageBitrate(128)
+            .build()
+
+        val resolved = resolver.selectPreferredFromLists(
+            audioStreams = listOf(englishAlt, japaneseNative),
+            videoStreams = emptyList(),
+            title = "Sparkle japanese song",
+            videoDefaultLocale = Locale.JAPANESE
+        )
+
+        assertNotNull(resolved)
+        assertEquals("https://example.com/ja.m4a", resolved!!.streamUrl)
+    }
+
+    @Test
+    fun `rankSearchCandidates prefers original Japanese Sparkle over English cover and karaoke`() {
+        val cover = StreamInfoItem(
+            0,
+            "https://www.youtube.com/watch?v=cover111111",
+            "Sparkle - Your Name (English Cover)",
+            StreamType.VIDEO_STREAM
+        ).apply {
+            uploaderName = "CoverChannel"
+            duration = 537L
+        }
+
+        val karaoke = StreamInfoItem(
+            0,
+            "https://www.youtube.com/watch?v=karaok11111",
+            "Sparkle RADWIMPS Karaoke Instrumental",
+            StreamType.VIDEO_STREAM
+        ).apply {
+            uploaderName = "KaraokeChannel"
+            duration = 537L
+        }
+
+        val original = StreamInfoItem(
+            0,
+            "https://www.youtube.com/watch?v=origja11111",
+            "Sparkle - original ver.",
+            StreamType.VIDEO_STREAM
+        ).apply {
+            uploaderName = "RADWIMPS"
+            duration = 537L
+        }
+
+        val ranked = resolver.rankSearchCandidates(
+            items = listOf(cover, karaoke, original),
+            expectedTitle = "Sparkle",
+            expectedArtist = "RADWIMPS",
+            expectedDurationMs = 537_000L
+        )
+
+        assertEquals("https://www.youtube.com/watch?v=origja11111", ranked.first().url)
     }
 
     @Test

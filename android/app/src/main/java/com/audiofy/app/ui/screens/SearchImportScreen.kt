@@ -28,11 +28,14 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -109,6 +112,8 @@ fun SearchImportScreen(
     hasSpotifyApiKeys: Boolean,
     onOnlineQueryChange: (String) -> Unit,
     onPerformOnlineSearch: (String) -> Unit,
+    onOpenLikedSongsWeb: () -> Unit,
+    onPickLikedSongsFile: () -> Unit,
     onYouTubeQueryChange: (String) -> Unit,
     onSubmitYouTubeSearchOrLink: (String) -> Unit,
     onClearYouTubeSearch: () -> Unit,
@@ -148,7 +153,7 @@ fun SearchImportScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBg),
-        contentPadding = PaddingValues(bottom = 140.dp)
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
             Row(
@@ -349,6 +354,58 @@ fun SearchImportScreen(
                             )
                             TextButton(onClick = { onSearchEngineModeChange(SearchEngineMode.YOUTUBE) }) {
                                 Text("Switch to YouTube", color = PurpleGlow, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+
+                        Spacer(Modifier.height(6.dp))
+
+                        // Import Private Spotify Liked Songs Card
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(ObsidianSurfaceElevated)
+                                .border(1.dp, PurplePrimary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .padding(12.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = PurpleGlow, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Import Private Liked Songs",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = "Spotify Liked Songs has no share link. Sign in via Spotify Web or import YourLibrary.json / Exportify CSV.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = onOpenLikedSongsWeb,
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                                ) {
+                                    Icon(Icons.Rounded.Public, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Spotify Web", color = TextPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = onPickLikedSongsFile,
+                                    modifier = Modifier.weight(1f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, PurpleSoft.copy(alpha = 0.6f))
+                                ) {
+                                    Icon(Icons.Rounded.UploadFile, null, tint = PurpleSoft, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("JSON / CSV", color = PurpleBadgeText, style = MaterialTheme.typography.labelMedium)
+                                }
                             }
                         }
                     }
@@ -806,6 +863,15 @@ private fun SpotifyLinkPreviewBlock(
                         Text(meta.type.name, style = MaterialTheme.typography.labelMedium, color = PurpleSoft)
                         Text(meta.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("${meta.tracks.size} tracks", style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(
+                        onClick = { onStartImport(meta) },
+                        border = androidx.compose.foundation.BorderStroke(1.dp, PurplePrimary.copy(alpha = 0.7f)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Download, null, tint = PurpleGlow, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Import", color = PurpleBadgeText, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(10.dp))

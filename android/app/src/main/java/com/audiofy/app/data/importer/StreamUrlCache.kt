@@ -54,10 +54,13 @@ class StreamUrlCache @Inject constructor() {
             title: String
         ): List<String> = buildList {
             if (!trackId.isNullOrBlank()) add("id:$trackId")
-            if (!sourceUrl.isNullOrBlank() && YouTubeAudioResolver.isYouTubeUrl(sourceUrl)) {
-                add("yt:${YouTubeAudioResolver.normalizeVideoUrl(sourceUrl)}")
+            val hasExactYouTubeVideo = !sourceUrl.isNullOrBlank() &&
+                YouTubeAudioResolver.isYouTubeUrl(sourceUrl) &&
+                !YouTubeAudioResolver.isYouTubePlaylistUrl(sourceUrl)
+            if (hasExactYouTubeVideo) {
+                add("yt:${YouTubeAudioResolver.normalizeVideoUrl(sourceUrl!!)}")
             }
-            if (artist.isNotBlank() || title.isNotBlank()) {
+            if (!hasExactYouTubeVideo && (artist.isNotBlank() || title.isNotBlank())) {
                 add("meta:${artist.trim().lowercase(Locale.US)}|${title.trim().lowercase(Locale.US)}")
             }
         }

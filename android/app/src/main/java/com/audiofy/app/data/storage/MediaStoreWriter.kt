@@ -51,7 +51,11 @@ class MediaStoreWriter @Inject constructor(
                     "video/mp4"
                 )
             } else {
-                val audioMime = if (cleanExt == "webm") "audio/webm" else "audio/mp4"
+                val audioMime = when (cleanExt) {
+                    "webm" -> "audio/webm"
+                    "opus" -> "audio/opus"
+                    else -> "audio/mp4"
+                }
                 Triple(
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                     "${Environment.DIRECTORY_MUSIC}/Audiofy/$cleanFolder",

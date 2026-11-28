@@ -50,15 +50,7 @@ class DownloadProcessor @Inject constructor(
                 val fresh = if (YouTubeAudioResolver.isYouTubeUrl(job.sourceUrl) &&
                     !YouTubeAudioResolver.isYouTubePlaylistUrl(job.sourceUrl)
                 ) {
-                    runCatching {
-                        youtubeResolver.resolveDirectVideoStream(job.sourceUrl, job.title)
-                    }.getOrElse {
-                        youtubeResolver.resolveBestAudioOrMp4Stream(
-                            title = job.title,
-                            artist = job.artist,
-                            expectedDurationMs = job.durationMs
-                        )
-                    }
+                    youtubeResolver.resolveDirectVideoStream(job.sourceUrl, job.title)
                 } else {
                     youtubeResolver.resolveBestAudioOrMp4Stream(
                         title = job.title,

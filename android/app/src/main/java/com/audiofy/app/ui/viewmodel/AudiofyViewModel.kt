@@ -1,6 +1,8 @@
 package com.audiofy.app.ui.viewmodel
 
+import android.content.Context
 import android.content.IntentSender
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,6 +11,8 @@ import com.audiofy.app.data.explore.SpotifyChartsClient
 import com.audiofy.app.data.explore.SpotifyWebApiClient
 import com.audiofy.app.data.importer.ImportManager
 import com.audiofy.app.data.importer.SpotifyEmbedClient
+import com.audiofy.app.data.importer.SpotifyExportFileParser
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.audiofy.app.data.importer.YouTubeAudioResolver
 import com.audiofy.app.data.importer.YouTubeExtractResult
 import com.audiofy.app.data.local.AudiofyPreferences
@@ -109,10 +113,12 @@ sealed interface YouTubeExtractUiState {
 
 @HiltViewModel
 class AudiofyViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val repository: AudiofyRepository,
     private val localMediaScanner: LocalMediaScanner,
     private val mediaDeleteHelper: MediaDeleteHelper,
     private val spotifyEmbedClient: SpotifyEmbedClient,
+    private val spotifyExportFileParser: SpotifyExportFileParser,
     private val spotifyChartsClient: SpotifyChartsClient,
     private val exploreDiscoveryClient: ExploreDiscoveryClient,
     private val spotifyWebApiClient: SpotifyWebApiClient,
@@ -844,6 +850,50 @@ class AudiofyViewModel @Inject constructor(
     fun importFromWebExplorer(url: String) {
         _webExplorerUrl.value = null
         openCollectionPreview(url, isSpotify = true)
+    }
+
+    fun openLikedSongsWebImporter() {
+        _webExplorerUrl.value = SpotifyExportFileParser.LIKED_COLLECTION_URL
+    }
+
+    fun importLikedSongsFromWebJson(rawJsonArray: String) {
+        _webExplorerUrl.value = null
+        viewModelScope.launch {
+            _collectionPreview.value = SpotifyPreviewState.Loading
+            runCatching {
+                withContext(Dispatchers.Default) {
+                    spotifyExportFileParser.parseWebExtractedJson(rawJsonArray)
+                }
+            }.onSuccess { meta ->
+                _collectionPreview.value = SpotifyPreviewState.Ready(meta)
+            }.onFailure { err ->
+                _collectionPreview.value = SpotifyPreviewState.Error(
+                    err.message ?: "Failed to extract Spotify Liked Songs."
+                )
+            }
+        }
+    }
+
+    fun importLikedSongsFromFileUri(uri: Uri) {
+        _webExplorerUrl.value = null
+        viewModelScope.launch {
+            _collectionPreview.value = SpotifyPreviewState.Loading
+            runCatching {
+                val rawText = withContext(Dispatchers.IO) {
+                    appContext.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: throw IllegalStateException("Could not read selected file.")
+                }
+                withContext(Dispatchers.Default) {
+                    spotifyExportFileParser.parseExportContent(rawText)
+                }
+            }.onSuccess { meta ->
+                _collectionPreview.value = SpotifyPreviewState.Ready(meta)
+            }.onFailure { err ->
+                _collectionPreview.value = SpotifyPreviewState.Error(
+                    err.message ?: "Unsupported file. Choose Spotify YourLibrary.json or Exportify CSV."
+                )
+            }
+        }
     }
 
     fun openYouTubeExtractor(prefillUrl: String = "") {

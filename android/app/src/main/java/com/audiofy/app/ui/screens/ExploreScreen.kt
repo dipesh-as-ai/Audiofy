@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,10 +23,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,6 +42,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +72,7 @@ import com.audiofy.app.ui.theme.PurpleHeaderGlow
 import com.audiofy.app.ui.theme.PurplePrimary
 import com.audiofy.app.ui.theme.PurpleSoft
 import com.audiofy.app.ui.theme.StatusError
+import com.audiofy.app.ui.theme.TextMuted
 import com.audiofy.app.ui.theme.TextPrimary
 import com.audiofy.app.ui.theme.TextSecondary
 import com.audiofy.app.ui.viewmodel.ExploreUiState
@@ -98,7 +107,7 @@ fun ExploreScreen(
                     endY = 700f
                 )
             ),
-        contentPadding = PaddingValues(bottom = 140.dp)
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
             Row(
@@ -491,9 +500,14 @@ fun CollectionPreviewBottomSheet(
             }
             is SpotifyPreviewState.Ready -> {
                 val meta = previewState.metadata
+                var selectedIndices by remember(meta.id, meta.tracks.size) {
+                    mutableStateOf(meta.tracks.map { it.index }.toSet())
+                }
+                val allSelected = selectedIndices.size == meta.tracks.size && meta.tracks.isNotEmpty()
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .navigationBarsPadding()
                         .padding(horizontal = 16.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -519,17 +533,45 @@ fun CollectionPreviewBottomSheet(
                         }
                     }
 
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${selectedIndices.size} of ${meta.tracks.size} selected",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PurpleSoft,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                selectedIndices = if (allSelected) emptySet() else meta.tracks.map { it.index }.toSet()
+                            }
+                        ) {
+                            Text(if (allSelected) "Deselect All" else "Select All", color = PurpleGlow)
+                        }
+                    }
 
                     Button(
-                        onClick = { onImportAll(meta) },
+                        onClick = {
+                            val chosen = meta.tracks.filter { it.index in selectedIndices }
+                                .mapIndexed { i, t -> t.copy(index = i + 1) }
+                            onImportAll(meta.copy(tracks = chosen))
+                        },
+                        enabled = selectedIndices.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                     ) {
                         Icon(Icons.Rounded.Download, null, tint = TextPrimary)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Import All (${meta.tracks.size} tracks) to Audiofy",
+                            text = if (allSelected) {
+                                "Import All (${meta.tracks.size} tracks) to Audiofy"
+                            } else {
+                                "Import Selected (${selectedIndices.size} tracks)"
+                            },
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold
                         )
@@ -540,9 +582,10 @@ fun CollectionPreviewBottomSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(320.dp)
+                            .heightIn(max = 340.dp)
                     ) {
                         items(meta.tracks, key = { "${it.index}_${it.trackId}" }) { track ->
+                            val isSelected = track.index in selectedIndices
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -550,12 +593,24 @@ fun CollectionPreviewBottomSheet(
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "${track.index}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = PurpleSoft,
-                                    modifier = Modifier.width(26.dp)
-                                )
+                                IconButton(
+                                    onClick = {
+                                        selectedIndices = if (isSelected) {
+                                            selectedIndices - track.index
+                                        } else {
+                                            selectedIndices + track.index
+                                        }
+                                    },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                        contentDescription = if (isSelected) "Selected" else "Deselected",
+                                        tint = if (isSelected) PurpleGlow else TextMuted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
                                 ArtworkImage(
                                     uri = track.coverUrl.ifBlank { meta.coverUrl },
                                     contentDescription = track.title,

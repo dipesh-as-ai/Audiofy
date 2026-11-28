@@ -150,6 +150,14 @@ fun AudiofyRoot(
         viewModel.onMediaDeleteConsentResult(result.resultCode == Activity.RESULT_OK)
     }
 
+    val likedExportFileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importLikedSongsFromFileUri(uri)
+        }
+    }
+
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
     } else {
@@ -351,7 +359,7 @@ fun AudiofyRoot(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = innerPadding.calculateTopPadding())
+                    .padding(innerPadding)
             ) {
                 val activeDest = navState.currentDestination
                 saveableStateHolder.SaveableStateProvider("${navState.selectedTab.name}:${activeDest.saveKey}") {
@@ -412,6 +420,10 @@ fun AudiofyRoot(
                                 hasSpotifyApiKeys = scannerSettings.hasSpotifyApiCredentials,
                                 onOnlineQueryChange = viewModel::updateOnlineQuery,
                                 onPerformOnlineSearch = viewModel::performOnlineSearch,
+                                onOpenLikedSongsWeb = viewModel::openLikedSongsWebImporter,
+                                onPickLikedSongsFile = {
+                                    likedExportFileLauncher.launch(arrayOf("*/*"))
+                                },
                                 onYouTubeQueryChange = viewModel::updateYouTubeSearchQuery,
                                 onSubmitYouTubeSearchOrLink = viewModel::submitYouTubeSearchOrLink,
                                 onClearYouTubeSearch = viewModel::clearYouTubeSearch,
@@ -624,7 +636,9 @@ fun AudiofyRoot(
             SpotifyWebExplorerOverlay(
                 initialUrl = activeWebUrl,
                 onClose = viewModel::closeSpotifyWebExplorer,
-                onImportSpotifyUrl = viewModel::importFromWebExplorer
+                onImportSpotifyUrl = viewModel::importFromWebExplorer,
+                onImportLikedTracksJson = viewModel::importLikedSongsFromWebJson,
+                onPickLikedExportFile = { likedExportFileLauncher.launch(arrayOf("*/*")) }
             )
         }
     }

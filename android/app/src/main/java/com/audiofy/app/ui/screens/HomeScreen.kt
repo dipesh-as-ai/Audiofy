@@ -120,7 +120,7 @@ fun HomeScreen(
                     endY = 650f
                 )
             ),
-        contentPadding = PaddingValues(bottom = 140.dp)
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
             Row(
