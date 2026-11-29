@@ -30,6 +30,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import com.audiofy.app.data.update.UpdateState
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -212,31 +214,168 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = PurpleGlow
 )
 
-/** Slim card above the mini player when a newer release exists on GitHub. */
+/** Slim card above the mini player when a newer release exists; shows download progress in place. */
 @Composable
-fun UpdateBanner(update: AvailableUpdate, onDownload: () -> Unit, onDismiss: () -> Unit) {
-    Row(
+fun UpdateBanner(
+    update: AvailableUpdate,
+    state: UpdateState,
+    onUpdate: () -> Unit,
+    onWhatsNew: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(PurpleDeep)
-            .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = PurpleGlow, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(
-            "Audiofy ${update.version} is available",
-            style = MaterialTheme.typography.labelMedium,
-            color = TextPrimary,
-            modifier = Modifier.weight(1f)
-        )
-        TextButton(onClick = onDownload) { Text("Update", color = PurpleGlow, fontWeight = FontWeight.Bold) }
-        IconButton(onClick = onDismiss) {
-            Icon(Icons.Rounded.Close, contentDescription = "Dismiss update", tint = TextSecondary, modifier = Modifier.size(18.dp))
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = PurpleGlow, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = when (state) {
+                        is UpdateState.Downloading -> "Downloading ${update.version}… ${(state.progress * 100).toInt()}%"
+                        UpdateState.Verifying -> "Checking the update is genuine…"
+                        UpdateState.Installing -> "Installing ${update.version}…"
+                        is UpdateState.Failed -> state.message
+                        else -> "Audiofy ${update.version} is ready"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextPrimary,
+                    maxLines = 2
+                )
+                if (state is UpdateState.Idle || state is UpdateState.Failed) {
+                    Text(
+                        "What's new",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PurpleSoft,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .selectable(selected = false, onClick = onWhatsNew, role = Role.Button)
+                            .padding(vertical = 2.dp)
+                    )
+                }
+            }
+            when (state) {
+                is UpdateState.Downloading, UpdateState.Verifying, UpdateState.Installing ->
+                    CircularProgressIndicator(
+                        color = PurpleGlow,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier
+                            .padding(12.dp)
+                            .size(20.dp)
+                    )
+                else -> {
+                    TextButton(onClick = onUpdate) {
+                        Text(if (state is UpdateState.Failed) "Retry" else "Update", color = PurpleGlow, fontWeight = FontWeight.Bold)
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss update", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+        if (state is UpdateState.Downloading) {
+            LinearProgressIndicator(
+                progress = { state.progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp),
+                color = PurpleGlow,
+                trackColor = PurpleDeep
+            )
         }
     }
+}
+
+/** Release notes with an Update button. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WhatsNewSheet(update: AvailableUpdate, onUpdate: () -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianSurface) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .navigationBarsPadding()
+        ) {
+            Text("What's new in ${update.version}", style = MaterialTheme.typography.headlineMedium)
+            Spacer(Modifier.height(12.dp))
+            releaseNoteLines(update.notes).forEach { line ->
+                Text(
+                    text = line.text,
+                    style = if (line.isHeading) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                    color = if (line.isHeading) TextPrimary else TextSecondary,
+                    modifier = Modifier.padding(top = if (line.isHeading) 10.dp else 4.dp)
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Button(
+                onClick = onUpdate,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+            ) {
+                Text("Update now", color = OnAccent, fontWeight = FontWeight.Bold)
+            }
+            Text(
+                "Your songs, playlists and settings stay as they are.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
+            )
+        }
+    }
+}
+
+internal data class NoteLine(val text: String, val isHeading: Boolean)
+
+/** Turns the release's markdown into plain readable lines, stopping at the install/verify sections. */
+internal fun releaseNoteLines(markdown: String): List<NoteLine> {
+    val out = mutableListOf<NoteLine>()
+    for (raw in markdown.lines()) {
+        val line = raw.trim()
+        if (line.isBlank()) continue
+        if (line.startsWith("## ") && out.isNotEmpty()) break
+        val heading = line.startsWith("#")
+        val text = line.trimStart('#', ' ')
+            .replace(Regex("""\*\*(.+?)\*\*"""), "$1")
+            .replace(Regex("""\[(.+?)]\(.+?\)"""), "$1")
+            .replace("`", "")
+            .let { if (it.startsWith("- ")) "•  " + it.removePrefix("- ") else it }
+        out += NoteLine(text, heading)
+    }
+    return out.ifEmpty { listOf(NoteLine("Bug fixes and improvements.", false)) }
+}
+
+/** Android needs "Install unknown apps" allowed for Audiofy once before it can update itself. */
+@Composable
+fun InstallPermissionDialog(onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        title = { Text("One-time permission") },
+        text = {
+            Text(
+                "To install updates inside the app, Android needs you to allow Audiofy to install apps. " +
+                    "Turn on \"Allow from this source\", come back, and tap Update again.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        confirmButton = {
+            Button(onClick = onOpenSettings, colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)) {
+                Text("Open settings", color = OnAccent, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Not now", color = TextSecondary) } }
+    )
 }
 
 /** One-time "Enjoying Audiofy?" card; tapping a star opens the feedback sheet. */

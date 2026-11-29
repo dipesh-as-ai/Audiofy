@@ -125,6 +125,9 @@ class AudiofyRepository @Inject constructor(
         }
     }
 
+    suspend fun reorderPlaylist(playlistId: String, orderedTrackIds: List<String>) =
+        playlistDao.reorder(playlistId, orderedTrackIds)
+
     suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
         playlistDao.removeTrackFromPlaylist(playlistId, trackId)
     }

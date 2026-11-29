@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Shared with Audiofy</title>
+  <meta name="description" content="Someone shared music with you on Audiofy. Open it in the app to download every song and listen offline.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#FAFAF8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#09090B" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+  <meta property="og:title" content="Someone shared music with you on Audiofy">
+  <meta property="og:description" content="Open it in Audiofy to download every song and listen offline. Free for Android.">
+  <meta property="og:image" content="https://dipesh-as-ai.github.io/Audiofy/assets/og-image.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    .share { width: min(720px, 100% - 40px); margin: clamp(28px, 6vw, 64px) auto 140px; }
+    .share-kicker-row { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: .95rem; }
+    .share h1 { font-size: clamp(2.2rem, 7vw, 3.6rem); margin: 10px 0 6px; overflow-wrap: anywhere; }
+    .share .count { color: var(--ink-3); margin: 0 0 22px; }
+    .songs { list-style: none; padding: 0; margin: 26px 0 0; border-top: 1px solid var(--line); counter-reset: n; }
+    .songs li { counter-increment: n; display: grid; grid-template-columns: 34px 1fr auto; gap: 2px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+    .songs li::before { content: counter(n); color: var(--ink-3); font: 600 .9rem/1 var(--display); grid-row: span 2; padding-top: 3px; }
+    .songs .t { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+    .songs .a { grid-column: 2; color: var(--ink-3); font-size: .92rem; }
+    .songs .d { grid-row: 1; grid-column: 3; color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: .9rem; }
+    .hint { font-size: .92rem; color: var(--ink-3); margin-top: 14px; }
+    .broken { padding: 22px; border: 1.5px solid var(--line); border-radius: var(--radius); }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="../" aria-label="Audiofy home">
+      <img class="brand-mark" src="../assets/logo-ink.png" alt="" width="36" height="36">
+      <span>Audiofy</span>
+    </a>
+    <a class="btn btn-small" data-download="share-header" href="https://github.com/dipesh-as-ai/Audiofy/releases/latest/download/Audiofy.apk" style="margin-left:auto">Get Audiofy</a>
+  </header>
+
+  <main class="share" id="main">
+    <div id="content" hidden>
+      <div class="share-kicker-row"><span id="kind">Shared playlist</span></div>
+      <h1 id="name"></h1>
+      <p class="count" id="count"></p>
+      <div class="cta-row">
+        <a class="btn btn-primary" id="open" href="#">Open in Audiofy</a>
+        <a class="btn btn-ghost" data-download="share" href="https://github.com/dipesh-as-ai/Audiofy/releases/latest/download/Audiofy.apk">Get Audiofy, free</a>
+      </div>
+      <p class="hint">Don't have Audiofy yet? Install it, come back to this page, and tap <strong>Open in Audiofy</strong>. Every song downloads with one tap and plays offline.</p>
+      <ol class="songs" id="songs"></ol>
+    </div>
+
+    <div id="error" class="broken" hidden>
+      <h1 style="font-size:2rem">This link looks incomplete</h1>
+      <p>Ask the person who shared it to send the full link again. Some apps cut long links short.</p>
+      <a class="btn btn-primary" href="../">Visit Audiofy</a>
+    </div>
+  </main>
+
+  <script>
+  (async () => {
+    const GA_ID = "G-MZT8M6C4MF";
+    const track = (name, params = {}) => { if (window.gtag) window.gtag("event", name, params); };
+    if (GA_ID) {
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function () { window.dataLayer.push(arguments); };
+      const s = document.createElement("script");
+      s.async = true; s.src = `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`;
+      document.head.appendChild(s);
+      // page_location deliberately excludes the #fragment, which holds the song list
+      gtag("js", new Date());
+      gtag("config", GA_ID, { anonymize_ip: true, page_location: location.origin + location.pathname });
+    }
+
+    const payload = location.hash.slice(1);
+    const show = (id) => { document.getElementById(id).hidden = false; };
+
+    async function decode(p) {
+      const b64 = p.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((p.length + 3) % 4);
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      const text = await new Response(stream).text();
+      const data = JSON.parse(text);
+      if (data.v !== 1 || !Array.isArray(data.c) || !data.c.length) throw new Error("bad");
+      return data;
+    }
+
+    try {
+      if (!payload || payload.length > 120000) throw new Error("empty");
+      const data = await decode(payload);
+      const isSong = data.k === "s";
+      const songs = data.c.slice(0, 300);
+      document.title = `${data.n || "Shared music"} · Audiofy`;
+      document.getElementById("kind").textContent = isSong ? "Shared song" : "Shared playlist";
+      document.getElementById("name").textContent = data.n || (isSong ? "A song for you" : "Shared playlist");
+      document.getElementById("count").textContent = isSong ? (songs[0][1] || "") : `${songs.length} song${songs.length === 1 ? "" : "s"}`;
+      const list = document.getElementById("songs");
+      for (const [title, artist, secs] of songs) {
+        const li = document.createElement("li");
+        const t = document.createElement("span"); t.className = "t"; t.textContent = title || "Untitled";
+        const a = document.createElement("span"); a.className = "a"; a.textContent = artist || "";
+        const d = document.createElement("span"); d.className = "d";
+        const n = Number(secs) || 0; d.textContent = n ? `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}` : "";
+        li.append(t, d, a);
+        list.appendChild(li);
+      }
+      const fallback = encodeURIComponent("https://dipesh-as-ai.github.io/Audiofy/");
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      const open = document.getElementById("open");
+      open.href = isAndroid
+        ? `intent://s/${payload}#Intent;scheme=audiofy;package=com.audiofy.app;S.browser_fallback_url=${fallback};end`
+        : `audiofy://s/${payload}`;
+      open.addEventListener("click", () => track("share_open_app"));
+      if (!isAndroid) open.hidden = true;
+      show("content");
+      track("share_link_view", { kind: isSong ? "song" : "playlist", songs: songs.length });
+    } catch (e) {
+      show("error");
+      track("share_link_broken");
+    }
+
+    document.querySelectorAll("[data-download]").forEach((el) =>
+      el.addEventListener("click", () => track("download_click", { placement: el.dataset.download })));
+  })();
+  </script>
+</body>
+</html>

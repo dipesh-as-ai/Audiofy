@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -133,7 +134,10 @@ fun TrackRow(
     onRemoveFromPlaylist: (() -> Unit)? = null,
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
+    /** Shown to the right of the ⋮ button on reorderable lists (playlists). */
+    dragHandle: (@Composable () -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -264,6 +268,16 @@ fun TrackRow(
                             onAddToPlaylist()
                         }
                     )
+                    if (onShare != null) {
+                        DropdownMenuItem(
+                            text = { Text("Share song", color = TextPrimary) },
+                            leadingIcon = { Icon(Icons.Rounded.Share, null, tint = PurpleSoft) },
+                            onClick = {
+                                menuExpanded = false
+                                onShare()
+                            }
+                        )
+                    }
                     if (onRemoveFromPlaylist != null) {
                         DropdownMenuItem(
                             text = { Text("Remove from Playlist", color = TextPrimary) },
@@ -275,6 +289,7 @@ fun TrackRow(
                     }
                 }
             }
+            dragHandle?.invoke()
         }
     }
 }

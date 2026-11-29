@@ -84,7 +84,11 @@ import com.audiofy.app.ui.components.CrashReportDialog
 import com.audiofy.app.ui.components.FeedbackSheet
 import com.audiofy.app.ui.components.ReviewPromptCard
 import com.audiofy.app.ui.components.UpdateBanner
+import com.audiofy.app.ui.components.WhatsNewSheet
+import com.audiofy.app.ui.components.InstallPermissionDialog
+import com.audiofy.app.data.update.UpdateState
 import com.audiofy.app.data.feedback.FeedbackClient
+import com.audiofy.app.data.share.ShareLinkCodec
 import com.audiofy.app.data.feedback.FeedbackReport
 import com.audiofy.app.data.feedback.FeedbackType
 import com.audiofy.app.ui.theme.AudiofyTheme
@@ -147,7 +151,9 @@ class MainActivity : ComponentActivity() {
             else -> null
         } ?: return
 
-        if (SpotifyEmbedClient.isSpotifyUrl(candidate) || YouTubeAudioResolver.isYouTubeUrl(candidate)) {
+        if (ShareLinkCodec.isShareLink(candidate) || ShareLinkCodec.extractLink(candidate) != null ||
+            SpotifyEmbedClient.isSpotifyUrl(candidate) || YouTubeAudioResolver.isYouTubeUrl(candidate)
+        ) {
             pendingSharedSpotifyUrl.value = candidate
         }
     }
@@ -255,6 +261,8 @@ fun AudiofyRoot(
     val pendingCrash by viewModel.pendingCrash.collectAsStateWithLifecycle()
     val showReviewPrompt by viewModel.showReviewPrompt.collectAsStateWithLifecycle()
     val feedbackSending by viewModel.feedbackSending.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    var showWhatsNew by remember { mutableStateOf(false) }
     val openLink: (String) -> Unit = { url ->
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -262,6 +270,17 @@ fun AudiofyRoot(
     }
     LaunchedEffect(Unit) {
         viewModel.openUrl.collect { openLink(it) }
+    }
+    LaunchedEffect(Unit) {
+        viewModel.shareText.collect { text ->
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            runCatching {
+                context.startActivity(Intent.createChooser(send, "Share with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
     }
 
     LaunchedEffect(pendingSharedUrl) {
@@ -348,7 +367,9 @@ fun AudiofyRoot(
                     availableUpdate?.let { update ->
                         UpdateBanner(
                             update = update,
-                            onDownload = viewModel::downloadUpdate,
+                            state = updateState,
+                            onUpdate = viewModel::startUpdate,
+                            onWhatsNew = { showWhatsNew = true },
                             onDismiss = viewModel::dismissUpdate
                         )
                     }
@@ -433,6 +454,7 @@ fun AudiofyRoot(
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = { trackForPlaylistDialog = it },
                                 onDeleteTracks = viewModel::deleteTracks,
+                                onShareTrack = viewModel::shareTrack,
                                 onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) },
                                 onOpenAlbum = { navState.navigateInActiveTab(AppDestination.CollectionDetail("album", it, it)) },
                                 onOpenDownloadedTab = {
@@ -449,7 +471,6 @@ fun AudiofyRoot(
                                 downloadedBySpotifyId = downloadedBySpotifyId,
                                 activeSpotifyIds = activeDownloadIds,
                                 onLoadExplore = viewModel::loadExplore,
-                                onOpenSpotifyWebExplorer = { viewModel.openSpotifyWebExplorer(null) },
                                 onOpenCollectionPreview = { url -> viewModel.openCollectionPreview(url, isSpotify = true) },
                                 onPreviewTrack = viewModel::previewOnlineSong,
                                 onDownloadChartTrack = viewModel::downloadChartTrack,
@@ -557,6 +578,7 @@ fun AudiofyRoot(
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = { trackForPlaylistDialog = it },
                                 onDeleteTracks = viewModel::deleteTracks,
+                                onShareTrack = viewModel::shareTrack,
                                 onCreatePlaylistClick = { showCreatePlaylistDialog = true },
                                 onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) },
                                 onOpenArtist = { navState.navigateInActiveTab(AppDestination.CollectionDetail("artist", it, it)) },
@@ -594,7 +616,10 @@ fun AudiofyRoot(
                                 onDeletePlaylist = {
                                     viewModel.deletePlaylist(activeDest.playlistId)
                                     navState.popCurrentScreen()
-                                }
+                                },
+                                onReorder = { ids -> viewModel.reorderPlaylist(activeDest.playlistId, ids) },
+                                onSharePlaylist = { viewModel.sharePlaylist(activeDest.playlistId) },
+                                onShareTrack = viewModel::shareTrack
                             )
                         }
 
@@ -617,7 +642,8 @@ fun AudiofyRoot(
                                 onPlayNext = viewModel::playNext,
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = { trackForPlaylistDialog = it },
-                                onDeleteTracks = viewModel::deleteTracks
+                                onDeleteTracks = viewModel::deleteTracks,
+                                onShareTrack = viewModel::shareTrack
                             )
                         }
 
@@ -676,6 +702,7 @@ fun AudiofyRoot(
                 onToggleShuffle = viewModel::toggleShuffle,
                 onCycleRepeat = viewModel::cycleRepeatMode,
                 onDownloadPreview = viewModel::downloadCurrentPreview,
+                onShareTrack = viewModel::shareTrack,
                 onSkipToQueueIndex = viewModel::skipToQueueIndex,
                 onSetSleepTimer = viewModel::setSleepTimer,
                 onEqualizerEnabled = viewModel::setEqualizerEnabled,
@@ -752,6 +779,25 @@ fun AudiofyRoot(
                 feedbackRequest = null
             },
             onDismiss = { feedbackRequest = null }
+        )
+    }
+
+    val updateForSheet = availableUpdate
+    if (showWhatsNew && updateForSheet != null) {
+        WhatsNewSheet(
+            update = updateForSheet,
+            onUpdate = {
+                showWhatsNew = false
+                viewModel.startUpdate()
+            },
+            onDismiss = { showWhatsNew = false }
+        )
+    }
+
+    if (updateState is UpdateState.NeedsPermission) {
+        InstallPermissionDialog(
+            onOpenSettings = viewModel::openInstallPermissionSettings,
+            onDismiss = viewModel::clearUpdateError
         )
     }
 

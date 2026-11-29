@@ -114,7 +114,9 @@ class YouTubeAudioResolver @Inject constructor(
         val averageBitrate: Int,
         val formatSuffix: String,
         val matchedTitle: String,
-        val isMp4Fallback: Boolean = false
+        val isMp4Fallback: Boolean = false,
+        /** Watch URL of the video the audio came from (lets shared songs fetch the exact same audio). */
+        val sourceUrl: String = ""
     )
 
     /**
@@ -531,7 +533,7 @@ class YouTubeAudioResolver @Inject constructor(
             videoStreams = info.videoStreams,
             title = info.name.ifBlank { fallbackTitle },
             videoDefaultLocale = info.languageInfo
-        )
+        )?.copy(sourceUrl = runCatching { normalizeVideoUrl(info.url) }.getOrDefault(""))
 
     internal fun selectPreferredFromLists(
         audioStreams: List<AudioStream>,

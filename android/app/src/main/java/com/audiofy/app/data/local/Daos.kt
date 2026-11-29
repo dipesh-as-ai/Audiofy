@@ -166,6 +166,16 @@ interface PlaylistDao {
         touchPlaylist(playlistId, System.currentTimeMillis())
     }
 
+    @Query("UPDATE playlist_track_cross_ref SET position = :position WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun setTrackPosition(playlistId: String, trackId: String, position: Int)
+
+    /** Saves a user-chosen order: position = index in [orderedTrackIds]. */
+    @Transaction
+    suspend fun reorder(playlistId: String, orderedTrackIds: List<String>) {
+        orderedTrackIds.forEachIndexed { index, trackId -> setTrackPosition(playlistId, trackId, index) }
+        touchPlaylist(playlistId, System.currentTimeMillis())
+    }
+
     @Query("UPDATE playlists SET updatedAt = :updatedAt WHERE playlistId = :playlistId")
     suspend fun touchPlaylist(playlistId: String, updatedAt: Long)
 

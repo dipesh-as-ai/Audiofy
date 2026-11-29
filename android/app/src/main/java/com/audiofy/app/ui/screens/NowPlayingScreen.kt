@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -123,6 +124,7 @@ fun NowPlayingScreen(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onDownloadPreview: () -> Unit,
+    onShareTrack: (TrackEntity) -> Unit,
     onSkipToQueueIndex: (Int) -> Unit,
     onSetSleepTimer: (Int?) -> Unit,
     onEqualizerEnabled: (Boolean) -> Unit,
@@ -202,6 +204,9 @@ fun NowPlayingScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                IconButton(onClick = { onShareTrack(track) }) {
+                    Icon(Icons.Rounded.Share, contentDescription = "Share song", tint = TextPrimary)
                 }
                 IconButton(onClick = { showQueueSheet = true }) {
                     Icon(Icons.Rounded.QueueMusic, contentDescription = "Queue", tint = TextPrimary)

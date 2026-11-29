@@ -86,7 +86,6 @@ fun ExploreScreen(
     downloadedBySpotifyId: Map<String, TrackEntity>,
     activeSpotifyIds: Set<String>,
     onLoadExplore: (Boolean) -> Unit,
-    onOpenSpotifyWebExplorer: () -> Unit,
     onOpenCollectionPreview: (String) -> Unit,
     onPreviewTrack: (PreviewTrackRequest) -> Unit,
     onDownloadChartTrack: (ChartTrackItem) -> Unit,
@@ -131,46 +130,6 @@ fun ExploreScreen(
                 }
                 IconButton(onClick = { onLoadExplore(true) }) {
                     Icon(Icons.Rounded.Refresh, contentDescription = "Refresh explore", tint = TextSecondary)
-                }
-            }
-        }
-
-        // Open Spotify Web Explorer Banner
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        Brush.horizontalGradient(listOf(PurpleDeep, ObsidianSurfaceElevated))
-                    )
-                    .border(1.dp, PurplePrimary.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                    .clickable(onClick = onOpenSpotifyWebExplorer)
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(PurplePrimary),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Public, null, tint = OnAccent)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Browse playlists online",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "Find any playlist or song in the in-app browser, then tap Import",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PurpleBadgeText.copy(alpha = 0.85f)
-                    )
                 }
             }
         }

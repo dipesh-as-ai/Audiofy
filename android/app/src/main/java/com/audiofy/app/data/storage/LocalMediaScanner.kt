@@ -222,7 +222,8 @@ class LocalMediaScanner @Inject constructor(
                         playCount = existing?.playCount ?: 0L,
                         lastPlayedAt = existing?.lastPlayedAt ?: 0L,
                         dateAdded = existing?.dateAdded ?: (cursor.getLong(dateCol) * 1000L),
-                        fileSizeBytes = sizeBytes
+                        fileSizeBytes = sizeBytes,
+                        sourceUrl = existing?.sourceUrl
                     )
                 }
             }

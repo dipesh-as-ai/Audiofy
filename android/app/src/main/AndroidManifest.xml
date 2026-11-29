@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- In-app updates: install a newer, signature-verified Audiofy APK downloaded from GitHub Releases -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission
@@ -60,7 +62,31 @@
                 <data android:scheme="https" android:host="music.youtube.com" />
                 <data android:scheme="https" android:host="youtu.be" />
             </intent-filter>
+
+            <!-- Audiofy playlist/song share links open straight in the app (verified App Link) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="dipesh-as-ai.github.io"
+                    android:pathPrefix="/Audiofy/s" />
+            </intent-filter>
+
+            <!-- "Open in Audiofy" button on the share web page -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="audiofy" android:host="s" />
+            </intent-filter>
         </activity>
+
+        <!-- Receives the result of an in-app update install session -->
+        <receiver
+            android:name=".data.update.UpdateInstallReceiver"
+            android:exported="false" />
 
         <service
             android:name=".data.importer.AudiofyDownloadService"

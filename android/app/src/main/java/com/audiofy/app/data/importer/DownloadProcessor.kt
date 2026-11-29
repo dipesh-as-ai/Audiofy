@@ -146,7 +146,10 @@ class DownloadProcessor @Inject constructor(
                 artworkUri = if (hasCover) Uri.fromFile(artworkFile).toString() else null,
                 source = if (isYouTubeImport) TrackSource.YOUTUBE_IMPORT else TrackSource.SPOTIFY_IMPORT,
                 dateAdded = System.currentTimeMillis(),
-                fileSizeBytes = saved.sizeBytes
+                fileSizeBytes = saved.sizeBytes,
+                sourceUrl = resolved.sourceUrl.ifBlank {
+                    job.sourceUrl.takeIf { YouTubeAudioResolver.isYouTubeUrl(it) }?.let(YouTubeAudioResolver::normalizeVideoUrl)
+                }
             )
             trackDao.upsertTrack(trackEntity)
 

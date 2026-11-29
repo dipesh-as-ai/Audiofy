@@ -40,7 +40,9 @@ data class TrackEntity(
     val playCount: Long = 0L,
     val lastPlayedAt: Long = 0L,
     val dateAdded: Long = System.currentTimeMillis(),
-    val fileSizeBytes: Long = 0L
+    val fileSizeBytes: Long = 0L,
+    /** Video the audio was downloaded from (added in DB v3); used for exact share links. */
+    val sourceUrl: String? = null
 )
 
 @Entity(

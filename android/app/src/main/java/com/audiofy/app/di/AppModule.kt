@@ -34,6 +34,7 @@ object AppModule {
             // Public builds must never silently wipe a user's playlists/library on upgrade.
             // v1 was a pre-release schema; every bump from v2 onward needs an explicit Migration
             // (schemas are exported to app/schemas for MigrationTestHelper).
+            .addMigrations(AudiofyDatabase.MIGRATION_2_3)
             .fallbackToDestructiveMigrationFrom(1)
             .fallbackToDestructiveMigrationOnDowngrade()
             .build()

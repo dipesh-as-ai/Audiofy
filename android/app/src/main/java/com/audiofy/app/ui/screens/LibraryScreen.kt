@@ -96,6 +96,7 @@ fun LibraryScreen(
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
     onDeleteTracks: (List<TrackEntity>) -> Unit,
+    onShareTrack: (TrackEntity) -> Unit,
     onCreatePlaylistClick: () -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
@@ -300,7 +301,8 @@ fun LibraryScreen(
                                 },
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
-                                onAddToPlaylist = { onAddToPlaylist(track) }
+                                onAddToPlaylist = { onAddToPlaylist(track) },
+                                onShare = { onShareTrack(track) }
                             )
                         }
                     }
@@ -354,7 +356,8 @@ fun LibraryScreen(
                                 },
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
-                                onAddToPlaylist = { onAddToPlaylist(track) }
+                                onAddToPlaylist = { onAddToPlaylist(track) },
+                                onShare = { onShareTrack(track) }
                             )
                         }
                     }
@@ -397,7 +400,8 @@ fun LibraryScreen(
                                 },
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
-                                onAddToPlaylist = { onAddToPlaylist(track) }
+                                onAddToPlaylist = { onAddToPlaylist(track) },
+                                onShare = { onShareTrack(track) }
                             )
                         }
                     }

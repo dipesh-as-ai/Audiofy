@@ -88,6 +88,7 @@ fun HomeScreen(
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
     onDeleteTracks: (List<TrackEntity>) -> Unit,
+    onShareTrack: (TrackEntity) -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenDownloadedTab: () -> Unit,
@@ -355,7 +356,8 @@ fun HomeScreen(
                     },
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
-                    onAddToPlaylist = { onAddToPlaylist(track) }
+                    onAddToPlaylist = { onAddToPlaylist(track) },
+                                onShare = { onShareTrack(track) }
                 )
             }
         }

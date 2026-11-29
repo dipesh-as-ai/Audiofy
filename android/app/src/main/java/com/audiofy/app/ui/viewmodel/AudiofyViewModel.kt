@@ -13,6 +13,9 @@ import com.audiofy.app.data.importer.SpotifyEmbedClient
 import com.audiofy.app.data.importer.SpotifyExportFileParser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.audiofy.app.data.importer.YouTubeAudioResolver
+import com.audiofy.app.data.share.SharedCollection
+import com.audiofy.app.data.share.SharedSong
+import com.audiofy.app.data.share.ShareLinkCodec
 import com.audiofy.app.BuildConfig
 import com.audiofy.app.data.feedback.CrashReporter
 import com.audiofy.app.data.feedback.FeedbackClient
@@ -22,6 +25,8 @@ import com.audiofy.app.data.feedback.FeedbackType
 import com.audiofy.app.data.feedback.ReviewPromptPolicy
 import com.audiofy.app.data.update.AvailableUpdate
 import com.audiofy.app.data.update.UpdateChecker
+import com.audiofy.app.data.update.UpdateInstaller
+import com.audiofy.app.data.update.UpdateState
 import com.audiofy.app.data.importer.YouTubeExtractResult
 import com.audiofy.app.data.local.AudiofyPreferences
 import com.audiofy.app.data.local.DownloadJobEntity
@@ -136,7 +141,8 @@ class AudiofyViewModel @Inject constructor(
     private val playbackController: PlaybackController,
     private val preferences: AudiofyPreferences,
     private val feedbackClient: FeedbackClient,
-    private val updateChecker: UpdateChecker
+    private val updateChecker: UpdateChecker,
+    private val updateInstaller: UpdateInstaller
 ) : ViewModel() {
 
     private val _uiMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -325,6 +331,7 @@ class AudiofyViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
+        updateInstaller.cleanUp() // remove any APK left over from a finished update
         preferences.firstOpenAt // records the first launch date for the review prompt
         refreshReviewPrompt()
         if (System.currentTimeMillis() - preferences.lastUpdateCheckAt > UPDATE_CHECK_INTERVAL_MS) {
@@ -343,9 +350,21 @@ class AudiofyViewModel @Inject constructor(
         }
     }
 
-    fun downloadUpdate() {
-        _availableUpdate.value?.let { _openUrl.tryEmit(it.downloadUrl) }
+    val updateState: StateFlow<UpdateState> = updateInstaller.state
+
+    /** Downloads, verifies and installs the update inside the app. */
+    fun startUpdate() {
+        val update = _availableUpdate.value ?: return
+        viewModelScope.launch { updateInstaller.downloadAndInstall(update) }
     }
+
+    /** Opens Android's "Install unknown apps" switch for Audiofy (needed once). */
+    fun openInstallPermissionSettings() {
+        updateInstaller.reset()
+        runCatching { appContext.startActivity(updateInstaller.permissionSettingsIntent()) }
+    }
+
+    fun clearUpdateError() = updateInstaller.reset()
 
     fun dismissUpdate() {
         _availableUpdate.value?.let { preferences.dismissedUpdateVersion = it.version }
@@ -427,6 +446,10 @@ class AudiofyViewModel @Inject constructor(
     }
 
     fun handleIncomingSpotifyShare(sharedText: String) {
+        ShareLinkCodec.extractLink(sharedText)?.let { link ->
+            openSharedLink(link)
+            return
+        }
         val spotifyToken = SpotifyEmbedClient.extractFirstSpotifyToken(sharedText)
         if (spotifyToken != null) {
             _searchEngineMode.value = SearchEngineMode.SPOTIFY
@@ -446,8 +469,65 @@ class AudiofyViewModel @Inject constructor(
         _searchEngineMode.value = mode
     }
 
+    // ---- Share links (playlists and songs) ----
+    /** Text to hand to Android's share sheet. */
+    private val _shareText = MutableSharedFlow<String>(extraBufferCapacity = 2)
+    val shareText = _shareText.asSharedFlow()
+
+    /** Shows a shared playlist/song in the Search tab's preview, ready for "Download all". */
+    fun openSharedLink(link: String) {
+        val collection = ShareLinkCodec.decode(link)
+        _searchEngineMode.value = SearchEngineMode.SPOTIFY
+        _spotifyPreview.value = if (collection != null) {
+            SpotifyPreviewState.Ready(ShareLinkCodec.toMetadata(collection, link))
+        } else {
+            SpotifyPreviewState.Error("This share link looks broken. Ask your friend to share it again.")
+        }
+    }
+
+    fun sharePlaylist(playlistId: String) {
+        viewModelScope.launch {
+            val playlist = repository.observePlaylist(playlistId).first()
+            val tracks = repository.observePlaylistTracks(playlistId).first()
+            if (tracks.isEmpty()) {
+                _uiMessages.tryEmit("Add some songs before sharing this playlist")
+                return@launch
+            }
+            val name = playlist?.name ?: "My playlist"
+            val link = ShareLinkCodec.encode(
+                SharedCollection(isPlaylist = true, name = name, songs = tracks.map { it.toSharedSong() })
+            )
+            if (tracks.size > ShareLinkCodec.MAX_SONGS) {
+                _uiMessages.tryEmit("Shared the first ${ShareLinkCodec.MAX_SONGS} songs")
+            }
+            val count = minOf(tracks.size, ShareLinkCodec.MAX_SONGS)
+            _shareText.tryEmit("🎧 \"$name\" · $count song${if (count == 1) "" else "s"}. Open it in Audiofy: $link")
+        }
+    }
+
+    fun shareTrack(track: TrackEntity) {
+        val link = ShareLinkCodec.encode(
+            SharedCollection(isPlaylist = false, name = track.title, songs = listOf(track.toSharedSong()))
+        )
+        _shareText.tryEmit("🎧 ${track.title} by ${track.artist}. Open it in Audiofy: $link")
+    }
+
+    private fun TrackEntity.toSharedSong() = SharedSong(
+        title = title,
+        artist = artist,
+        durationMs = durationMs,
+        videoId = listOf(trackId, spotifyTrackId.orEmpty())
+            .firstOrNull { it.startsWith("yt_") && it.length == 14 }
+            ?.removePrefix("yt_")
+            ?: YouTubeAudioResolver.extractVideoId(sourceUrl)
+    )
+
     fun fetchSpotifyPreview(url: String = _spotifyUrlInput.value) {
         val target = url.trim()
+        if (ShareLinkCodec.isShareLink(target)) {
+            openSharedLink(ShareLinkCodec.extractLink(target) ?: target)
+            return
+        }
         if (target.isBlank()) {
             _spotifyPreview.value = SpotifyPreviewState.Error("Paste a song, album or playlist link.")
             return
@@ -495,7 +575,10 @@ class AudiofyViewModel @Inject constructor(
     fun resyncSpotifyPlaylist(playlistUrl: String) {
         viewModelScope.launch {
             runCatching {
-                val meta = if (YouTubeAudioResolver.isYouTubeUrl(playlistUrl)) {
+                val shared = if (ShareLinkCodec.isShareLink(playlistUrl)) ShareLinkCodec.decode(playlistUrl) else null
+                val meta = if (shared != null) {
+                    ShareLinkCodec.toMetadata(shared, playlistUrl)
+                } else if (YouTubeAudioResolver.isYouTubeUrl(playlistUrl)) {
                     withContext(Dispatchers.IO) {
                         youtubeAudioResolver.extractCatalogPlaylistMetadata(playlistUrl)
                     }
@@ -617,6 +700,10 @@ class AudiofyViewModel @Inject constructor(
         }
     }
 
+    fun reorderPlaylist(playlistId: String, orderedTrackIds: List<String>) {
+        viewModelScope.launch { repository.reorderPlaylist(playlistId, orderedTrackIds) }
+    }
+
     fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
         viewModelScope.launch {
             repository.removeTrackFromPlaylist(playlistId, trackId)
@@ -722,6 +809,10 @@ class AudiofyViewModel @Inject constructor(
         val query = rawQuery.trim()
         if (query.isBlank()) return
 
+        if (ShareLinkCodec.isShareLink(query)) {
+            openSharedLink(ShareLinkCodec.extractLink(query) ?: query)
+            return
+        }
         if (SpotifyEmbedClient.isSpotifyUrl(query)) {
             _spotifyUrlInput.value = query
             fetchSpotifyPreview(query)
