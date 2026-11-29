@@ -482,7 +482,7 @@ fun SpotifyWebExplorerOverlay(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Spotify Web Explorer",
+                    text = "Browse online",
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary
                 )
@@ -703,7 +703,7 @@ fun SpotifyWebExplorerOverlay(
                             ) {
                                 if (request?.isForMainFrame == true) {
                                     pageError = error?.description?.toString()?.takeIf { it.isNotBlank() }
-                                        ?: "Failed to load Spotify page."
+                                        ?: "Couldn't load the page."
                                 }
                             }
 
@@ -760,14 +760,14 @@ fun SpotifyWebExplorerOverlay(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Spotify Blocked In-App WebView Playback",
+                        text = "Playback isn't available in this browser",
                         style = MaterialTheme.typography.titleMedium,
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Spotify requires full Chrome Widevine DRM after login on some devices. Use Exportify in your real Chrome browser to download your Liked Songs CSV in seconds, then tap Import CSV/JSON.",
+                        text = "Some devices can't play protected audio in the in-app browser. To import liked songs, export them as a CSV with Exportify in Chrome, then tap Import CSV/JSON.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )

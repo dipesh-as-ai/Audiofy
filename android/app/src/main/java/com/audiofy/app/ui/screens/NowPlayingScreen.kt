@@ -188,8 +188,8 @@ fun NowPlayingScreen(
                     Text(
                         text = when {
                             state.isPreviewMode -> "ONLINE PREVIEW"
-                            track.source == TrackSource.YOUTUBE_IMPORT -> "YOUTUBE IMPORT"
-                            track.source == TrackSource.SPOTIFY_IMPORT -> "SPOTIFY IMPORT"
+                            track.source == TrackSource.YOUTUBE_IMPORT ||
+                                track.source == TrackSource.SPOTIFY_IMPORT -> "DOWNLOADED"
                             else -> "LOCAL LIBRARY"
                         },
                         style = MaterialTheme.typography.bodySmall,

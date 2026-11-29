@@ -106,15 +106,15 @@ fun PlaylistDetailScreen(
         title = playlist?.name ?: "Playlist",
         subtitle = buildString {
             when (playlist?.source) {
-                PlaylistSource.SPOTIFY_IMPORT -> append("Imported from Spotify • ")
-                PlaylistSource.YOUTUBE_IMPORT -> append("Imported from YouTube • ")
+                PlaylistSource.SPOTIFY_IMPORT,
+                PlaylistSource.YOUTUBE_IMPORT -> append("Imported • ")
                 else -> Unit
             }
             append("${tracks.size} songs • ${formatTimeMs(totalMs)}")
         },
         badgeText = when (playlist?.source) {
-            PlaylistSource.SPOTIFY_IMPORT -> "SPOTIFY PLAYLIST"
-            PlaylistSource.YOUTUBE_IMPORT -> "YOUTUBE PLAYLIST"
+            PlaylistSource.SPOTIFY_IMPORT,
+            PlaylistSource.YOUTUBE_IMPORT -> "IMPORTED PLAYLIST"
             else -> null
         },
         artworkUri = coverUri,

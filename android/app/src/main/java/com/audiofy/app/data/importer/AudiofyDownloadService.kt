@@ -147,7 +147,7 @@ class AudiofyDownloadService : Service() {
         }
 
         return NotificationCompat.Builder(this, AudiofyApp.DOWNLOAD_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_audiofy)
             .setContentTitle(titleText)
             .setContentText(currentTitle)
             .setContentIntent(pendingIntent)

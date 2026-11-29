@@ -28,7 +28,7 @@ class SpotifyExportFileParser @Inject constructor(
      */
     fun parseExportContent(
         rawContent: String,
-        playlistTitle: String = "Spotify Liked Songs"
+        playlistTitle: String = "Liked Songs"
     ): SpotifyMetadata {
         val trimmed = rawContent.trim().trimStart('\uFEFF')
         if (trimmed.isBlank()) {
@@ -43,7 +43,7 @@ class SpotifyExportFileParser @Inject constructor(
 
     fun parsePrivacyLibraryJson(
         rawJson: String,
-        playlistTitle: String = "Spotify Liked Songs"
+        playlistTitle: String = "Liked Songs"
     ): SpotifyMetadata {
         val root = json.parseToJsonElement(rawJson).jsonObject
         val rawTracks = root["tracks"]?.asArr().orEmpty()
@@ -71,12 +71,12 @@ class SpotifyExportFileParser @Inject constructor(
         if (tracks.isEmpty()) {
             throw IllegalArgumentException("No liked tracks found inside YourLibrary.json.")
         }
-        return buildLikedMetadata(playlistTitle, "Imported from Spotify YourLibrary.json", tracks)
+        return buildLikedMetadata(playlistTitle, "Imported from your library export", tracks)
     }
 
     fun parseWebExtractedJson(
         rawJsonArray: String,
-        playlistTitle: String = "Spotify Liked Songs"
+        playlistTitle: String = "Liked Songs"
     ): SpotifyMetadata {
         val arr = json.parseToJsonElement(rawJsonArray).jsonArray
         val tracks = buildDedupedTracks(
@@ -104,12 +104,12 @@ class SpotifyExportFileParser @Inject constructor(
         if (tracks.isEmpty()) {
             throw IllegalArgumentException("No tracks were captured. Make sure you are signed into Spotify Liked Songs and try again.")
         }
-        return buildLikedMetadata(playlistTitle, "Extracted from your Spotify Liked Songs", tracks)
+        return buildLikedMetadata(playlistTitle, "Imported from your liked songs", tracks)
     }
 
     fun parseExportifyCsv(
         rawCsv: String,
-        playlistTitle: String = "Spotify Liked Songs"
+        playlistTitle: String = "Liked Songs"
     ): SpotifyMetadata {
         val rows = parseCsvRows(rawCsv)
         if (rows.size < 2) {

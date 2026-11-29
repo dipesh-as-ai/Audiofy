@@ -38,7 +38,7 @@ class MediaStoreWriter @Inject constructor(
         durationMs: Long
     ): SavedMediaFile = withContext(Dispatchers.IO) {
         val cleanExt = extension.lowercase(Locale.US).trimStart('.').ifBlank { "m4a" }
-        val cleanFolder = cleanFilename(playlistFolderName).ifBlank { "Spotify Imports" }
+        val cleanFolder = cleanFilename(playlistFolderName).ifBlank { "Downloads" }
         val cleanFile = "${cleanFilename(fileNameWithoutExt)}.$cleanExt"
         val isMp4VideoFallback = cleanExt == "mp4"
 

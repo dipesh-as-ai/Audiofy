@@ -123,7 +123,7 @@ class DownloadProcessor @Inject constructor(
             // 6. Insert TrackEntity into Room & link to Playlist
             val isYouTubeImport = YouTubeAudioResolver.isYouTubeUrl(job.sourceUrl) ||
                 job.spotifyTrackId.startsWith("yt_") ||
-                job.playlistName.equals("YouTube Singles", ignoreCase = true)
+                job.playlistName.equals("YouTube Singles", ignoreCase = true) // legacy folder name (<= 1.0.0)
             val trackId = if (isYouTubeImport) {
                 val base = job.spotifyTrackId.ifBlank { job.jobId }
                 if (base.startsWith("yt_")) base else "yt_$base"

@@ -39,7 +39,7 @@ class SpotifyExportFileParserTest {
         val meta = parser.parseExportContent(raw)
         assertEquals(SpotifyEntityType.PLAYLIST, meta.type)
         assertEquals(SpotifyExportFileParser.LIKED_PLAYLIST_ID, meta.id)
-        assertEquals("Spotify Liked Songs", meta.title)
+        assertEquals("Liked Songs", meta.title)
         assertEquals(2, meta.tracks.size)
         assertEquals("0VjIjW4GlUZAMYd2vXMi3b", meta.tracks[0].trackId)
         assertEquals("https://open.spotify.com/track/6GyFP1nfCDB8lbD2bG0Hq9", meta.tracks[1].trackUrl)

@@ -123,7 +123,7 @@ class YouTubeAudioResolver @Inject constructor(
     fun extractYouTubeSongOrPlaylist(rawInput: String): YouTubeExtractResult {
         ensureInitialized()
         val url = extractFirstYouTubeUrl(rawInput)
-            ?: throw IllegalArgumentException("Please enter a valid YouTube song or playlist URL.")
+            ?: throw IllegalArgumentException("Please enter a valid song or playlist link.")
 
         if (isYouTubePlaylistUrl(url)) {
             return YouTubeExtractResult.Playlist(extractCatalogPlaylistMetadata(url))
@@ -134,7 +134,7 @@ class YouTubeAudioResolver @Inject constructor(
         val playlistUrl = playlistId?.let { "https://www.youtube.com/playlist?list=$it" }
 
         val info = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
-        val selected = selectPreferredStream(info, info.name ?: "YouTube Song")
+        val selected = selectPreferredStream(info, info.name ?: "Unknown song")
             ?: throw IllegalStateException("No downloadable M4A/MP4 audio stream found for this video.")
 
         val videoId = info.id?.takeIf { it.isNotBlank() } ?: extractVideoId(watchUrl).orEmpty()
@@ -150,8 +150,8 @@ class YouTubeAudioResolver @Inject constructor(
 
         return YouTubeExtractResult.SingleSong(
             trackId = if (videoId.isNotBlank()) "yt_$videoId" else "yt_${watchUrl.hashCode()}",
-            title = info.name.ifBlank { "YouTube Song" },
-            artist = info.uploaderName.orEmpty().ifBlank { "YouTube" },
+            title = info.name.ifBlank { "Unknown song" },
+            artist = info.uploaderName.orEmpty().ifBlank { "Unknown artist" },
             thumbnailUrl = bestThumb,
             durationMs = info.duration.coerceAtLeast(0L) * 1000L,
             watchUrl = watchUrl,
@@ -208,7 +208,7 @@ class YouTubeAudioResolver @Inject constructor(
             }
         }
         throw IllegalStateException(
-            "Failed to load audio for this YouTube video ($normalized): ${lastError?.message.orEmpty()}".trim(),
+            "Couldn't load audio for this song ($normalized): ${lastError?.message.orEmpty()}".trim(),
             lastError
         )
     }
@@ -395,7 +395,7 @@ class YouTubeAudioResolver @Inject constructor(
         return OnlineSearchItem(
             id = vidId?.let { "yt_$it" } ?: "yt_${item.url.hashCode()}",
             title = item.name,
-            subtitle = item.uploaderName.orEmpty().ifBlank { "YouTube" },
+            subtitle = item.uploaderName.orEmpty().ifBlank { "Unknown artist" },
             coverUrl = thumb,
             entityType = SpotifyEntityType.TRACK,
             durationMs = (item.duration.coerceAtLeast(0L)) * 1000L,
@@ -411,7 +411,7 @@ class YouTubeAudioResolver @Inject constructor(
     ): OnlineSearchItem {
         val thumb = item.thumbnails.maxByOrNull { it.width }?.url.orEmpty()
         val countLabel = if (item.streamCount > 0) " • ${item.streamCount} tracks" else ""
-        val fallbackLabel = if (type == SpotifyEntityType.ALBUM) "Album" else "YouTube Playlist"
+        val fallbackLabel = if (type == SpotifyEntityType.ALBUM) "Album" else "Playlist"
         return OnlineSearchItem(
             id = extractPlaylistId(item.url) ?: item.url.hashCode().toString(),
             title = item.name,
@@ -452,13 +452,13 @@ class YouTubeAudioResolver @Inject constructor(
 
         val tracks = mapPlaylistStreamItems(
             items = rawItems.take(MAX_PLAYLIST_ITEMS),
-            fallbackArtist = info.uploaderName.orEmpty().ifBlank { "YouTube" },
+            fallbackArtist = info.uploaderName.orEmpty().ifBlank { "Unknown artist" },
             fallbackCover = cover
         )
         return SpotifyMetadata(
             type = SpotifyEntityType.PLAYLIST,
             id = "ytpl_$id",
-            title = info.name.ifBlank { "YouTube Playlist" },
+            title = info.name.ifBlank { "Playlist" },
             subtitle = info.uploaderName.orEmpty(),
             coverUrl = cover.ifBlank { tracks.firstOrNull()?.coverUrl.orEmpty() },
             tracks = tracks,

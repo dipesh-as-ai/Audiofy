@@ -117,12 +117,12 @@ fun ExploreScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Explore Spotify", style = MaterialTheme.typography.headlineLarge)
+                    Text("Explore", style = MaterialTheme.typography.headlineLarge)
                     Text(
                         text = if (state.charts.chartDate.isNotBlank()) {
-                            "Live Spotify Charts (${state.charts.chartDate}) & Playlists"
+                            "Live charts (${state.charts.chartDate}) & playlists"
                         } else {
-                            "Browse Spotify charts, playlists & import directly"
+                            "Charts and playlists, ready to download"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = PurpleSoft
@@ -161,12 +161,12 @@ fun ExploreScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Browse Spotify Directly",
+                        "Browse playlists online",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "Search or browse any Spotify playlist/song in-app & tap Import",
+                        "Find any playlist or song in the in-app browser, then tap Import",
                         style = MaterialTheme.typography.bodySmall,
                         color = PurpleBadgeText.copy(alpha = 0.85f)
                     )
@@ -184,7 +184,7 @@ fun ExploreScreen(
             ) {
                 Icon(Icons.Rounded.Explore, null, tint = PurpleSoft, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Featured Spotify Playlists", style = MaterialTheme.typography.headlineMedium)
+                Text("Featured playlists", style = MaterialTheme.typography.headlineMedium)
             }
 
             LazyRow(
@@ -226,14 +226,14 @@ fun ExploreScreen(
         if (state.mostPlayedOnSpotify.isNotEmpty() || state.isLoadingDiscovery) {
             item {
                 ExploreHighlightCarousel(
-                    title = "Most Played on Spotify",
+                    title = "Most played worldwide",
                     subtitle = "All-time global stream leaders • Tap to preview",
                     items = state.mostPlayedOnSpotify,
                     isLoading = state.isLoadingDiscovery && state.mostPlayedOnSpotify.isEmpty(),
                     downloadedBySpotifyId = downloadedBySpotifyId,
                     downloadedTracks = downloadedTracks,
                     activeSpotifyIds = activeSpotifyIds,
-                    albumLabel = "Most Played on Spotify",
+                    albumLabel = "Most played worldwide",
                     onPreviewTrack = onPreviewTrack,
                     onDownloadHighlight = onDownloadExploreHighlight,
                     onPlayTrack = onPlayTrack
@@ -246,7 +246,7 @@ fun ExploreScreen(
             item {
                 ExploreHighlightCarousel(
                     title = "All-Time Favorites",
-                    subtitle = "Iconic classics from Spotify's top throwback playlists",
+                    subtitle = "Iconic classics from the biggest throwback playlists",
                     items = state.allTimeFavorites,
                     isLoading = false,
                     downloadedBySpotifyId = downloadedBySpotifyId,
@@ -265,7 +265,7 @@ fun ExploreScreen(
             item {
                 ExploreHighlightCarousel(
                     title = "Underrated Gems",
-                    subtitle = "Indie & under-the-radar picks curated from Spotify",
+                    subtitle = "Indie & under-the-radar picks",
                     items = state.underratedGems,
                     isLoading = false,
                     downloadedBySpotifyId = downloadedBySpotifyId,
@@ -352,7 +352,7 @@ fun ExploreScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Spotify Global Top 50",
+                    text = "Global Top 50",
                     style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.weight(1f)
                 )
@@ -373,7 +373,7 @@ fun ExploreScreen(
                         .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
                         .padding(14.dp)
                 ) {
-                    Text("Could not load live Spotify charts: ${state.error}", color = StatusError, style = MaterialTheme.typography.bodySmall)
+                    Text("Couldn't load live charts: ${state.error}", color = StatusError, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
                     TextButton(onClick = { onLoadExplore(true) }) {
                         Text("Retry", color = PurpleSoft)
@@ -398,7 +398,7 @@ fun ExploreScreen(
                                     id = item.trackId,
                                     title = item.title,
                                     artist = item.artist,
-                                    album = "Spotify Global Top 50",
+                                    album = "Global Top 50",
                                     coverUrl = item.coverUrl,
                                     sourceUrl = item.spotifyUrl
                                 )
@@ -487,7 +487,7 @@ fun CollectionPreviewBottomSheet(
                 ) {
                     CircularProgressIndicator(color = PurpleGlow, modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                     Spacer(Modifier.width(12.dp))
-                    Text("Scraping Spotify metadata...", color = TextPrimary)
+                    Text("Loading tracklist…", color = TextPrimary)
                 }
             }
             is SpotifyPreviewState.Error -> {

@@ -95,7 +95,7 @@ fun DownloadsScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
             }
-            Text("Spotify Downloads", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            Text("Downloads", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
             if (hasFailed) {
                 TextButton(onClick = onRetryAllFailed) {
                     Text("Retry Failed", color = PurpleGlow, fontWeight = FontWeight.Bold)
@@ -141,7 +141,7 @@ fun DownloadsScreen(
 
         if (jobs.isEmpty()) {
             Text(
-                text = "No download jobs yet. Import a Spotify song or playlist from the Import tab.",
+                text = "No downloads yet. Search a song or paste a playlist link in the Search tab.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(16.dp)
             )
@@ -239,12 +239,9 @@ fun SettingsScreen(
     onMinDurationChange: (Int) -> Unit,
     onExcludeVoiceChange: (Boolean) -> Unit,
     onConcurrencyChange: (Int) -> Unit,
-    onSaveSpotifyCredentials: (String, String) -> Unit,
     onRescanNow: () -> Unit,
     onBack: () -> Unit
 ) {
-    var clientIdInput by remember(settings.spotifyClientId) { mutableStateOf(settings.spotifyClientId) }
-    var clientSecretInput by remember(settings.spotifyClientSecret) { mutableStateOf(settings.spotifyClientSecret) }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -342,7 +339,7 @@ fun SettingsScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Spotify Importer Engine", style = MaterialTheme.typography.titleLarge)
+                Text("Download engine", style = MaterialTheme.typography.titleLarge)
                 Text(
                     "Concurrent track downloads: ${settings.maxConcurrentDownloads}",
                     style = MaterialTheme.typography.titleMedium
@@ -400,58 +397,6 @@ fun SettingsScreen(
                     ) {
                         Text("Allow Unrestricted Background Activity", color = TextPrimary, fontWeight = FontWeight.Bold)
                     }
-                }
-            }
-        }
-
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("Spotify Direct Search API (Optional)", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "Add a free Spotify Developer Client ID & Secret (developer.spotify.com) for instant native Spotify Search. Without keys, Audiofy uses built-in Music Catalog Search & Spotify Web Explorer.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                OutlinedTextField(
-                    value = clientIdInput,
-                    onValueChange = { clientIdInput = it },
-                    label = { Text("Spotify Client ID") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PurplePrimary,
-                        unfocusedBorderColor = ObsidianBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    )
-                )
-                OutlinedTextField(
-                    value = clientSecretInput,
-                    onValueChange = { clientSecretInput = it },
-                    label = { Text("Spotify Client Secret") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PurplePrimary,
-                        unfocusedBorderColor = ObsidianBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    )
-                )
-                Button(
-                    onClick = { onSaveSpotifyCredentials(clientIdInput, clientSecretInput) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
-                ) {
-                    Text("Save Spotify API Keys", color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
             }
         }

@@ -135,11 +135,6 @@ fun HomeScreen(
                         text = greeting,
                         style = MaterialTheme.typography.headlineLarge
                     )
-                    Text(
-                        text = "Obsidian Audio • Spotify & Local",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PurpleSoft
-                    )
                 }
 
                 if (activeDownloads.isNotEmpty()) {
@@ -302,7 +297,7 @@ fun HomeScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val sourceLabel = if (pl.playlist.source == PlaylistSource.YOUTUBE_IMPORT) "YouTube" else "Spotify"
+                            val sourceLabel = "Imported"
                             Text(
                                 text = "${pl.trackCount} songs • $sourceLabel",
                                 style = MaterialTheme.typography.bodySmall,

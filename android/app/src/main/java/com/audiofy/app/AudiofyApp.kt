@@ -51,10 +51,10 @@ class AudiofyApp : Application(), Configuration.Provider, ImageLoaderFactory {
 
             val downloadChannel = NotificationChannel(
                 DOWNLOAD_CHANNEL_ID,
-                "Spotify Imports & Downloads",
+                "Downloads",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Shows progress for songs and playlists imported from Spotify"
+                description = "Shows download progress for songs and playlists"
             }
 
             val playbackChannel = NotificationChannel(

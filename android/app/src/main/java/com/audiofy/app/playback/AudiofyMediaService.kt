@@ -67,7 +67,7 @@ class AudiofyMediaService : MediaLibraryService() {
             .setChannelId(AudiofyApp.PLAYBACK_CHANNEL_ID)
             .build()
             .apply {
-                setSmallIcon(R.drawable.ic_launcher_foreground)
+                setSmallIcon(R.drawable.ic_stat_audiofy)
             }
         setMediaNotificationProvider(notificationProvider)
 
@@ -138,7 +138,7 @@ class AudiofyMediaService : MediaLibraryService() {
         val title = currentMeta?.title?.toString()?.takeIf { it.isNotBlank() } ?: "Audiofy"
         val artist = currentMeta?.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Playing music in background"
         return NotificationCompat.Builder(this, AudiofyApp.PLAYBACK_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_audiofy)
             .setContentTitle(title)
             .setContentText(artist)
             .setOngoing(true)

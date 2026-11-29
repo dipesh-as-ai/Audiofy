@@ -40,7 +40,7 @@ class SpotifyChartsClient @Inject constructor(
 
         val body = httpClient.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw IllegalStateException("Spotify Charts returned HTTP ${resp.code}")
+                throw IllegalStateException("Charts returned HTTP ${resp.code}")
             }
             resp.body?.string().orEmpty()
         }
@@ -177,13 +177,13 @@ class SpotifyChartsClient @Inject constructor(
             CuratedPlaylistCard(
                 id = "37i9dQZEVXbMDoHDwVN2tF",
                 title = "Top 50 - Global",
-                subtitle = "Spotify Daily Chart",
+                subtitle = "Daily global chart",
                 spotifyUrl = "https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2tF"
             ),
             CuratedPlaylistCard(
                 id = "37i9dQZEVXbLZ52XmnySJg",
                 title = "Top 50 - India",
-                subtitle = "Spotify India Chart",
+                subtitle = "Daily India chart",
                 spotifyUrl = "https://open.spotify.com/playlist/37i9dQZEVXbLZ52XmnySJg"
             ),
             CuratedPlaylistCard(
@@ -195,7 +195,7 @@ class SpotifyChartsClient @Inject constructor(
             CuratedPlaylistCard(
                 id = "37i9dQZF1DXcBWIGoYBM5M",
                 title = "Today's Top Hits",
-                subtitle = "Spotify Flagship Mix",
+                subtitle = "The biggest hits right now",
                 spotifyUrl = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
             ),
             CuratedPlaylistCard(

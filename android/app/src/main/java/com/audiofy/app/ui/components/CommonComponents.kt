@@ -208,11 +208,7 @@ fun TrackRow(
                 if (track.source == TrackSource.SPOTIFY_IMPORT || track.source == TrackSource.YOUTUBE_IMPORT) {
                     Icon(
                         imageVector = Icons.Rounded.DownloadDone,
-                        contentDescription = if (track.source == TrackSource.YOUTUBE_IMPORT) {
-                            "Downloaded from YouTube"
-                        } else {
-                            "Downloaded from Spotify"
-                        },
+                        contentDescription = "Downloaded",
                         tint = PurpleSoft,
                         modifier = Modifier
                             .size(14.dp)

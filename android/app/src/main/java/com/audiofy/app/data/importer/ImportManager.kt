@@ -41,8 +41,7 @@ class ImportManager @Inject constructor(
             metadata.id.startsWith("yt_")
         val folderName = when {
             isCollection -> metadata.title
-            isYouTubeSource -> "YouTube Singles"
-            else -> "Spotify Singles"
+            else -> "Singles"
         }
 
         var targetPlaylistId: String? = null
@@ -69,7 +68,7 @@ class ImportManager @Inject constructor(
                     name = metadata.title,
                     description = metadata.subtitle.ifBlank {
                         existingPlaylist?.description?.takeIf { it.isNotBlank() }
-                            ?: if (isYouTubeSource) "Imported from YouTube" else "Imported from Spotify"
+                            ?: "Imported playlist"
                     },
                     coverImagePath = coverUri,
                     source = if (isYouTubeSource) PlaylistSource.YOUTUBE_IMPORT else PlaylistSource.SPOTIFY_IMPORT,

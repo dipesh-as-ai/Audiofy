@@ -46,9 +46,9 @@ class SpotifyEmbedClient @Inject constructor(
         enrichTrackCovers: Boolean = true
     ): SpotifyMetadata = withContext(Dispatchers.IO) {
         val cleanedUrl = extractFirstSpotifyToken(rawInput)
-            ?: throw IllegalArgumentException("No valid Spotify link or URI found.")
+            ?: throw IllegalArgumentException("That doesn't look like a song, album or playlist link.")
         val (entityType, entityId) = parseSpotifyUrl(cleanedUrl)
-            ?: throw IllegalArgumentException("Unsupported Spotify URL: $cleanedUrl")
+            ?: throw IllegalArgumentException("Unsupported link: $cleanedUrl")
 
         val cacheKey = "${entityType.name}:$entityId"
         val now = System.currentTimeMillis()
@@ -109,7 +109,7 @@ class SpotifyEmbedClient @Inject constructor(
             ?.get("state")?.asObj()
             ?.get("data")?.asObj()
             ?.get("entity")?.asObj()
-            ?: throw IllegalStateException("Missing entity object in Spotify payload.")
+            ?: throw IllegalStateException("Couldn't read that link.")
 
         val title = entity.str("name") ?: entity.str("title") ?: "Untitled"
         val subtitle = entity.str("subtitle") ?: ""
@@ -280,7 +280,7 @@ class SpotifyEmbedClient @Inject constructor(
         }
 
         val statusHint = lastStatusCode?.let { "HTTP $it" } ?: "network error"
-        throw IllegalStateException("Failed to fetch Spotify embed page ($statusHint) for $embedUrl.")
+        throw IllegalStateException("Couldn't load that link ($statusHint). Check your connection and try again.")
     }
 
     private fun extractBestCoverUrl(entity: JsonObject): String {
