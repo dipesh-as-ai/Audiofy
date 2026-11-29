@@ -1,0 +1,54 @@
+# Audiofy
+
+**Every song. Offline. In seconds.**
+
+Search any song or paste any playlist link. Audiofy downloads every track to your Android phone, with titles, artists and cover art, so your music plays anywhere: subway, flight, dead zone.
+
+Free · No account · No ads · Android 8.0+
+
+## ⬇️ Download
+
+**[Download Audiofy.apk (latest)](https://github.com/dipesh-as-ai/Audiofy/releases/latest/download/Audiofy.apk)**
+
+All versions, release notes and checksums are on the [Releases page](https://github.com/dipesh-as-ai/Audiofy/releases).
+
+## Install
+
+1. Open the download link above **on your Android phone**.
+2. Open the downloaded `Audiofy.apk`. If asked, allow **Install unknown apps** for your browser. Android asks this for any app installed outside the Play Store.
+3. Tap **Install**, open Audiofy, and search your first song.
+
+**Updating:** download the latest APK and install it over the old one. Your library and playlists stay.
+
+## Features
+
+- **Whole playlists, one tap:** paste a link and every track downloads in parallel (up to 5 at once)
+- **Offline library:** files land in `Music/Audiofy`, organized by playlist, fully tagged
+- **Synced lyrics** that scroll with the song
+- **Equalizer**, sleep timer, lock-screen and Bluetooth controls, background playback
+- Picks up the music already on your phone too
+
+## Is it safe?
+
+- Asks only for what a music player needs: audio/storage access, notifications, network.
+- No trackers, no analytics, no account.
+- Every release is signed with the same key, and the APK's **SHA-256** is published in the release notes. To verify:
+  - Windows: `certutil -hashfile Audiofy.apk SHA256`
+  - macOS/Linux: `shasum -a 256 Audiofy.apk`
+- Signing certificate SHA-256: `3292a0d5b323571c2f838942c83af137efbb1722d4f31fd9f3a0716e01897529`
+
+## Build from source
+
+Requires JDK 17 and the Android SDK.
+
+```bash
+cd android
+./gradlew assembleDebug          # debug build
+./gradlew testDebugUnitTest      # unit tests
+```
+
+Release builds are signed with a private key, which `android/keystore.properties` (not in git) points at.
+
+---
+
+Download only music you have the right to. Audiofy is an independent app and is not affiliated with any music service.
