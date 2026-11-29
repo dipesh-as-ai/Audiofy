@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.audiofy.app.data.local.PlaylistWithCount
 import com.audiofy.app.data.model.PlaylistSource
 import com.audiofy.app.ui.theme.ObsidianBg
+import com.audiofy.app.ui.theme.OnAccent
 import com.audiofy.app.ui.theme.PurpleGlow
 import com.audiofy.app.ui.theme.PurplePrimary
 import com.audiofy.app.ui.theme.PurpleSoft
@@ -73,9 +74,9 @@ fun PlaylistsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary),
                     contentPadding = PaddingValues(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = OnAccent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("New playlist", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text("New playlist", color = OnAccent, fontWeight = FontWeight.Bold)
                 }
             }
         }

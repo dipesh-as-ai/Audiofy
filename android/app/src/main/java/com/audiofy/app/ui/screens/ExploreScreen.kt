@@ -62,6 +62,7 @@ import com.audiofy.app.data.model.SpotifyMetadata
 import com.audiofy.app.data.model.SpotifyTrackMeta
 import com.audiofy.app.ui.components.ArtworkImage
 import com.audiofy.app.ui.theme.ObsidianBg
+import com.audiofy.app.ui.theme.OnAccent
 import com.audiofy.app.ui.theme.ObsidianBorder
 import com.audiofy.app.ui.theme.ObsidianSurface
 import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
@@ -156,7 +157,7 @@ fun ExploreScreen(
                         .background(PurplePrimary),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Public, null, tint = TextPrimary)
+                    Icon(Icons.Rounded.Public, null, tint = OnAccent)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -245,14 +246,14 @@ fun ExploreScreen(
         if (state.allTimeFavorites.isNotEmpty()) {
             item {
                 ExploreHighlightCarousel(
-                    title = "All-Time Favorites",
+                    title = "All-time classics",
                     subtitle = "Iconic classics from the biggest throwback playlists",
                     items = state.allTimeFavorites,
                     isLoading = false,
                     downloadedBySpotifyId = downloadedBySpotifyId,
                     downloadedTracks = downloadedTracks,
                     activeSpotifyIds = activeSpotifyIds,
-                    albumLabel = "All-Time Favorites",
+                    albumLabel = "All-time classics",
                     onPreviewTrack = onPreviewTrack,
                     onDownloadHighlight = onDownloadExploreHighlight,
                     onPlayTrack = onPlayTrack
@@ -564,7 +565,7 @@ fun CollectionPreviewBottomSheet(
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                     ) {
-                        Icon(Icons.Rounded.Download, null, tint = TextPrimary)
+                        Icon(Icons.Rounded.Download, null, tint = OnAccent)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (allSelected) {
@@ -572,7 +573,7 @@ fun CollectionPreviewBottomSheet(
                             } else {
                                 "Import Selected (${selectedIndices.size} tracks)"
                             },
-                            color = TextPrimary,
+                            color = OnAccent,
                             fontWeight = FontWeight.Bold
                         )
                     }

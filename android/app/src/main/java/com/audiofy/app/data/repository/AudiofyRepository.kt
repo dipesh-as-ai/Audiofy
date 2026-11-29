@@ -26,7 +26,6 @@ class AudiofyRepository @Inject constructor(
     val allTracks: Flow<List<TrackEntity>> = trackDao.observeAllTracks()
     val downloadedTracks: Flow<List<TrackEntity>> = trackDao.observeDownloadedTracks()
     val localTracks: Flow<List<TrackEntity>> = trackDao.observeLocalTracks()
-    val favoriteTracks: Flow<List<TrackEntity>> = trackDao.observeFavoriteTracks()
     val recentlyPlayed: Flow<List<TrackEntity>> = trackDao.observeRecentlyPlayed()
     val mostPlayed: Flow<List<TrackEntity>> = trackDao.observeMostPlayed()
 
@@ -85,9 +84,6 @@ class AudiofyRepository @Inject constructor(
     fun searchTracks(query: String): Flow<List<TrackEntity>> =
         trackDao.searchTracks(query)
 
-    suspend fun toggleFavorite(trackId: String, currentlyFavorite: Boolean) {
-        trackDao.setFavorite(trackId, !currentlyFavorite)
-    }
 
     suspend fun recordTrackPlayed(trackId: String) {
         trackDao.recordPlay(trackId)

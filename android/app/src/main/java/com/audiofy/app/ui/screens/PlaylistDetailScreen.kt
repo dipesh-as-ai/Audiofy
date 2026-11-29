@@ -68,6 +68,7 @@ import com.audiofy.app.ui.components.MultiSelectActionBar
 import com.audiofy.app.ui.components.TrackRow
 import com.audiofy.app.ui.components.formatTimeMs
 import com.audiofy.app.ui.theme.ObsidianBg
+import com.audiofy.app.ui.theme.OnAccent
 import com.audiofy.app.ui.theme.ObsidianBorder
 import com.audiofy.app.ui.theme.ObsidianSurface
 import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
@@ -88,7 +89,6 @@ fun PlaylistDetailScreen(
     currentPlayingTrackId: String?,
     onBack: () -> Unit,
     onPlayQueue: (List<TrackEntity>, Int, Boolean) -> Unit,
-    onToggleFavorite: (TrackEntity) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
@@ -128,7 +128,6 @@ fun PlaylistDetailScreen(
         onPlayAll = { onPlayQueue(tracks, 0, false) },
         onShuffleAll = { onPlayQueue(tracks, 0, true) },
         onPlayTrack = { idx -> onPlayQueue(tracks, idx, false) },
-        onToggleFavorite = onToggleFavorite,
         onPlayNext = onPlayNext,
         onAddToQueue = onAddToQueue,
         onAddToPlaylist = onAddToPlaylist,
@@ -175,7 +174,6 @@ fun CollectionDetailScreen(
     currentPlayingTrackId: String?,
     onBack: () -> Unit,
     onPlayQueue: (List<TrackEntity>, Int, Boolean) -> Unit,
-    onToggleFavorite: (TrackEntity) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
@@ -196,7 +194,6 @@ fun CollectionDetailScreen(
         onPlayAll = { onPlayQueue(tracks, 0, false) },
         onShuffleAll = { onPlayQueue(tracks, 0, true) },
         onPlayTrack = { idx -> onPlayQueue(tracks, idx, false) },
-        onToggleFavorite = onToggleFavorite,
         onPlayNext = onPlayNext,
         onAddToQueue = onAddToQueue,
         onAddToPlaylist = onAddToPlaylist,
@@ -223,7 +220,6 @@ private fun CollectionDetailScaffold(
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
     onPlayTrack: (Int) -> Unit,
-    onToggleFavorite: (TrackEntity) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
@@ -340,7 +336,7 @@ private fun CollectionDetailScaffold(
                             .clip(CircleShape)
                             .background(PurplePrimary)
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = TextPrimary, modifier = Modifier.size(32.dp))
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = OnAccent, modifier = Modifier.size(32.dp))
                     }
                 }
             }
@@ -382,9 +378,9 @@ private fun CollectionDetailScaffold(
                             onClick = onAddSongsClick,
                             colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, tint = TextPrimary)
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = OnAccent)
                             Spacer(Modifier.width(6.dp))
-                            Text("Add Songs", color = TextPrimary, fontWeight = FontWeight.Bold)
+                            Text("Add Songs", color = OnAccent, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -412,7 +408,6 @@ private fun CollectionDetailScaffold(
                     onLongClick = {
                         selectedTrackIds = selectedTrackIds + track.trackId
                     },
-                    onToggleFavorite = { onToggleFavorite(track) },
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
                     onAddToPlaylist = { onAddToPlaylist(track) },
@@ -510,7 +505,7 @@ private fun AddSongsToPlaylistBottomSheet(
                     enabled = chosenIds.isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                 ) {
-                    Text("Add (${chosenIds.size})", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text("Add (${chosenIds.size})", color = OnAccent, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -551,7 +546,7 @@ private fun AddSongsToPlaylistBottomSheet(
                         label = { Text(f.label) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = PurplePrimary,
-                            selectedLabelColor = TextPrimary,
+                            selectedLabelColor = OnAccent,
                             containerColor = ObsidianSurfaceElevated,
                             labelColor = TextSecondary
                         )

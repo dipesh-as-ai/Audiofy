@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.OpenInFull
@@ -89,6 +88,8 @@ import com.audiofy.app.playback.PlaybackUiState
 import com.audiofy.app.ui.components.ArtworkImage
 import com.audiofy.app.ui.components.formatTimeMs
 import com.audiofy.app.ui.theme.ObsidianBg
+import com.audiofy.app.ui.theme.GradientMid
+import com.audiofy.app.ui.theme.OnAccent
 import com.audiofy.app.ui.theme.ObsidianBorder
 import com.audiofy.app.ui.theme.ObsidianSurface
 import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
@@ -121,7 +122,6 @@ fun NowPlayingScreen(
     onSeekTo: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
-    onToggleFavorite: (TrackEntity) -> Unit,
     onDownloadPreview: () -> Unit,
     onSkipToQueueIndex: (Int) -> Unit,
     onSetSleepTimer: (Int?) -> Unit,
@@ -155,7 +155,7 @@ fun NowPlayingScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(PurpleHeaderGlow, Color(0xFF1A0E33), ObsidianBg)
+                    listOf(PurpleHeaderGlow, GradientMid, ObsidianBg)
                 )
             )
     ) {
@@ -224,7 +224,7 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(20.dp))
 
-            // Title + Artist + Favorite / Download Preview CTA
+            // Title + Artist + Download Preview CTA
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -262,20 +262,11 @@ fun NowPlayingScreen(
                                 shape = CircleShape,
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                             ) {
-                                Icon(Icons.Rounded.Download, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Download, null, tint = OnAccent, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Save", color = TextPrimary, fontWeight = FontWeight.Bold)
+                                Text("Save", color = OnAccent, fontWeight = FontWeight.Bold)
                             }
                         }
-                    }
-                } else {
-                    IconButton(onClick = { onToggleFavorite(track) }) {
-                        Icon(
-                            imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = "Favorite",
-                            tint = if (track.isFavorite) PurpleGlow else TextSecondary,
-                            modifier = Modifier.size(28.dp)
-                        )
                     }
                 }
             }
@@ -340,12 +331,12 @@ fun NowPlayingScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     if (state.isResolvingPreview) {
-                        CircularProgressIndicator(color = TextPrimary, modifier = Modifier.size(30.dp), strokeWidth = 3.dp)
+                        CircularProgressIndicator(color = OnAccent, modifier = Modifier.size(30.dp), strokeWidth = 3.dp)
                     } else {
                         Icon(
                             imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (state.isPlaying) "Pause" else "Play",
-                            tint = TextPrimary,
+                            tint = OnAccent,
                             modifier = Modifier.size(40.dp)
                         )
                     }
@@ -493,7 +484,7 @@ fun NowPlayingScreen(
                     Switch(
                         checked = equalizerState.enabled,
                         onCheckedChange = onEqualizerEnabled,
-                        colors = SwitchDefaults.colors(checkedThumbColor = TextPrimary, checkedTrackColor = PurplePrimary)
+                        colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = PurplePrimary)
                     )
                 }
                 if (!equalizerState.available) {
@@ -513,7 +504,7 @@ fun NowPlayingScreen(
                                     label = { Text(name) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = PurplePrimary,
-                                        selectedLabelColor = TextPrimary,
+                                        selectedLabelColor = OnAccent,
                                         containerColor = ObsidianSurfaceElevated,
                                         labelColor = TextSecondary
                                     )
@@ -616,7 +607,7 @@ private fun SyncedLyricsCard(
             .clip(RoundedCornerShape(18.dp))
             .background(
                 Brush.verticalGradient(
-                    listOf(PurpleDeep.copy(alpha = 0.92f), Color(0xFF1A0F35))
+                    listOf(PurpleDeep.copy(alpha = 0.92f), GradientMid)
                 )
             )
             .border(1.dp, PurplePrimary.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
@@ -753,7 +744,7 @@ private fun FullScreenLyricsOverlay(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(PurpleHeaderGlow, Color(0xFF1F0E45), ObsidianBg)
+                    listOf(PurpleHeaderGlow, GradientMid, ObsidianBg)
                 )
             )
             .statusBarsPadding()
@@ -854,7 +845,7 @@ private fun FullScreenLyricsOverlay(
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = TextPrimary,
+                    tint = OnAccent,
                     modifier = Modifier.size(32.dp)
                 )
             }

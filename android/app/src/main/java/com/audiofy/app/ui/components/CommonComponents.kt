@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -71,6 +70,8 @@ import com.audiofy.app.data.local.PlaylistWithCount
 import com.audiofy.app.data.local.TrackEntity
 import com.audiofy.app.data.model.TrackSource
 import kotlinx.coroutines.flow.StateFlow
+import com.audiofy.app.ui.theme.GradientMid
+import com.audiofy.app.ui.theme.OnAccent
 import com.audiofy.app.ui.theme.ObsidianBorder
 import com.audiofy.app.ui.theme.ObsidianSurface
 import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
@@ -126,7 +127,6 @@ fun TrackRow(
     track: TrackEntity,
     isPlaying: Boolean,
     onClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
@@ -226,14 +226,6 @@ fun TrackRow(
         }
 
         if (!selectionMode) {
-            IconButton(onClick = onToggleFavorite) {
-                Icon(
-                    imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Favorite",
-                    tint = if (track.isFavorite) PurpleGlow else TextMuted,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
 
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
@@ -375,7 +367,6 @@ fun MiniPlayerBar(
     durationMsFlow: StateFlow<Long>,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
-    onToggleFavorite: () -> Unit,
     onDownloadPreview: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -390,7 +381,7 @@ fun MiniPlayerBar(
             .clip(RoundedCornerShape(12.dp))
             .background(
                 Brush.horizontalGradient(
-                    listOf(Color(0xFF1E1338), ObsidianSurfaceElevated)
+                    listOf(GradientMid, ObsidianSurfaceElevated)
                 )
             )
             .border(1.dp, PurplePrimary.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
@@ -464,15 +455,6 @@ fun MiniPlayerBar(
                         }
                     }
                 }
-            } else {
-                IconButton(onClick = onToggleFavorite) {
-                    Icon(
-                        imageVector = if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = "Favorite",
-                        tint = if (track.isFavorite) PurpleGlow else TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
             IconButton(
                 onClick = onTogglePlayPause,
@@ -483,7 +465,7 @@ fun MiniPlayerBar(
             ) {
                 if (isResolvingPreview) {
                     CircularProgressIndicator(
-                        color = TextPrimary,
+                        color = OnAccent,
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp
                     )
@@ -491,7 +473,7 @@ fun MiniPlayerBar(
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = TextPrimary,
+                        tint = OnAccent,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -553,7 +535,7 @@ fun CreatePlaylistDialog(
                 onClick = { if (name.isNotBlank()) onCreate(name, description) },
                 colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
             ) {
-                Text("Create", color = TextPrimary)
+                Text("Create", color = OnAccent)
             }
         },
         dismissButton = {

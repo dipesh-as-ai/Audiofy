@@ -38,6 +38,14 @@ class AudiofyPreferences @Inject constructor(
         maxConcurrentDownloads = prefs.getInt(KEY_MAX_WORKERS, 3)
     )
 
+    private val _themeId = MutableStateFlow(prefs.getString(KEY_THEME, null) ?: DEFAULT_THEME)
+    val themeId: StateFlow<String> = _themeId.asStateFlow()
+
+    fun setThemeId(id: String) {
+        prefs.edit().putString(KEY_THEME, id).apply()
+        _themeId.value = id
+    }
+
     fun setMinDurationSeconds(seconds: Int) {
         val clamped = seconds.coerceIn(0, 120)
         prefs.edit().putInt(KEY_MIN_DURATION_SEC, clamped).apply()
@@ -59,6 +67,8 @@ class AudiofyPreferences @Inject constructor(
         private const val KEY_MIN_DURATION_SEC = "min_duration_sec"
         private const val KEY_EXCLUDE_VOICE = "exclude_voice"
         private const val KEY_MAX_WORKERS = "max_workers"
+        private const val KEY_THEME = "theme_id"
+        const val DEFAULT_THEME = "purple_night"
         private const val LEGACY_KEY_CLIENT_ID = "spotify_client_id"
         private const val LEGACY_KEY_CLIENT_SECRET = "spotify_client_secret"
     }

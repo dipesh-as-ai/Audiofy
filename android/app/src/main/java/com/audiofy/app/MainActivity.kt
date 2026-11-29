@@ -81,6 +81,8 @@ import com.audiofy.app.ui.screens.SpotifyWebExplorerOverlay
 import com.audiofy.app.ui.screens.YouTubeExtractorBottomSheet
 import com.audiofy.app.ui.screens.PlaylistsScreen
 import com.audiofy.app.ui.theme.AudiofyTheme
+import com.audiofy.app.ui.theme.AudiofyPalette
+import com.audiofy.app.ui.theme.AudiofyPalettes
 import com.audiofy.app.ui.theme.ObsidianBg
 import com.audiofy.app.ui.theme.ObsidianSurface
 import com.audiofy.app.ui.theme.PurpleGlow
@@ -98,14 +100,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(ObsidianBg.toArgb()),
-            navigationBarStyle = SystemBarStyle.dark(ObsidianSurface.toArgb())
-        )
+        applySystemBars(AudiofyPalettes.byId(viewModel.themeId.value))
         extractSpotifyIntent(intent)
 
         setContent {
-            AudiofyTheme {
+            val themeId by viewModel.themeId.collectAsStateWithLifecycle()
+            val palette = AudiofyPalettes.byId(themeId)
+            LaunchedEffect(palette) { applySystemBars(palette) }
+            AudiofyTheme(palette = palette) {
                 AudiofyRoot(
                     viewModel = viewModel,
                     pendingSharedUrl = pendingSharedSpotifyUrl.value,
@@ -113,6 +115,15 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private fun applySystemBars(palette: AudiofyPalette) {
+        val status = palette.bg.toArgb()
+        val nav = palette.surface.toArgb()
+        enableEdgeToEdge(
+            statusBarStyle = if (palette.isLight) SystemBarStyle.light(status, status) else SystemBarStyle.dark(status),
+            navigationBarStyle = if (palette.isLight) SystemBarStyle.light(nav, nav) else SystemBarStyle.dark(nav)
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -143,6 +154,7 @@ fun AudiofyRoot(
 ) {
     val context = LocalContext.current
     val navState = rememberAudiofyNavState()
+    val themeId by viewModel.themeId.collectAsStateWithLifecycle()
     val saveableStateHolder = rememberSaveableStateHolder()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -327,7 +339,6 @@ fun AudiofyRoot(
                             durationMsFlow = viewModel.playbackDurationMs,
                             onExpand = { nowPlayingExpanded = true },
                             onTogglePlayPause = viewModel::togglePlayPause,
-                            onToggleFavorite = { viewModel.toggleFavorite(currentTrack) },
                             onDownloadPreview = viewModel::downloadCurrentPreview
                         )
                     }
@@ -383,7 +394,6 @@ fun AudiofyRoot(
                                 activeDownloads = activeDownloads,
                                 currentPlayingTrackId = playbackState.currentTrack?.trackId,
                                 onPlayTrack = viewModel::playTrack,
-                                onToggleFavorite = viewModel::toggleFavorite,
                                 onPlayNext = viewModel::playNext,
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = { trackForPlaylistDialog = it },
@@ -479,7 +489,6 @@ fun AudiofyRoot(
                                 localSearchResults = searchResults,
                                 currentPlayingTrackId = playbackState.currentTrack?.trackId,
                                 onPlayTrack = viewModel::playTrack,
-                                onToggleFavorite = viewModel::toggleFavorite,
                                 onPlayNext = viewModel::playNext,
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = { trackForPlaylistDialog = it }
@@ -509,7 +518,6 @@ fun AudiofyRoot(
                                 currentPlayingTrackId = playbackState.currentTrack?.trackId,
                                 onPlayTrack = viewModel::playTrack,
                                 onPlayQueue = { list, shuffle -> viewModel.playQueue(list, 0, shuffle) },
-                                onToggleFavorite = viewModel::toggleFavorite,
                                 onPlayNext = viewModel::playNext,
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = { trackForPlaylistDialog = it },
@@ -535,7 +543,6 @@ fun AudiofyRoot(
                                 currentPlayingTrackId = playbackState.currentTrack?.trackId,
                                 onBack = { navState.popCurrentScreen() },
                                 onPlayQueue = viewModel::playQueue,
-                                onToggleFavorite = viewModel::toggleFavorite,
                                 onPlayNext = viewModel::playNext,
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = { trackForPlaylistDialog = it },
@@ -572,7 +579,6 @@ fun AudiofyRoot(
                                 currentPlayingTrackId = playbackState.currentTrack?.trackId,
                                 onBack = { navState.popCurrentScreen() },
                                 onPlayQueue = viewModel::playQueue,
-                                onToggleFavorite = viewModel::toggleFavorite,
                                 onPlayNext = viewModel::playNext,
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = { trackForPlaylistDialog = it },
@@ -599,6 +605,8 @@ fun AudiofyRoot(
                             onExcludeVoiceChange = viewModel::setExcludeVoiceClips,
                             onConcurrencyChange = viewModel::setMaxConcurrentDownloads,
                             onRescanNow = viewModel::rescanStorage,
+                            selectedThemeId = themeId,
+                            onThemeChange = viewModel::setThemeId,
                             onBack = { navState.popCurrentScreen() }
                         )
                     }
@@ -629,7 +637,6 @@ fun AudiofyRoot(
                 onSeekTo = viewModel::seekTo,
                 onToggleShuffle = viewModel::toggleShuffle,
                 onCycleRepeat = viewModel::cycleRepeatMode,
-                onToggleFavorite = viewModel::toggleFavorite,
                 onDownloadPreview = viewModel::downloadCurrentPreview,
                 onSkipToQueueIndex = viewModel::skipToQueueIndex,
                 onSetSleepTimer = viewModel::setSleepTimer,

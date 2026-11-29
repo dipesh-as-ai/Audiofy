@@ -56,6 +56,7 @@ import com.audiofy.app.ui.components.DeleteTracksConfirmDialog
 import com.audiofy.app.ui.components.MultiSelectActionBar
 import com.audiofy.app.ui.components.TrackRow
 import com.audiofy.app.ui.theme.ObsidianBg
+import com.audiofy.app.ui.theme.OnAccent
 import com.audiofy.app.ui.theme.ObsidianBorder
 import com.audiofy.app.ui.theme.ObsidianSurface
 import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
@@ -83,7 +84,6 @@ fun HomeScreen(
     activeDownloads: List<DownloadJobEntity>,
     currentPlayingTrackId: String?,
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
-    onToggleFavorite: (TrackEntity) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
@@ -212,7 +212,7 @@ fun HomeScreen(
                             onClick = onRequestStoragePermission,
                             colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                         ) {
-                            Text("Allow Audio Access", color = TextPrimary)
+                            Text("Allow Audio Access", color = OnAccent)
                         }
                     }
                 }
@@ -353,7 +353,6 @@ fun HomeScreen(
                     onLongClick = {
                         selectedTrackIds = selectedTrackIds + track.trackId
                     },
-                    onToggleFavorite = { onToggleFavorite(track) },
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
                     onAddToPlaylist = { onAddToPlaylist(track) }
@@ -392,7 +391,7 @@ fun HomeScreen(
                                         .background(PurplePrimary),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.PlayArrow, null, tint = TextPrimary, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Rounded.PlayArrow, null, tint = OnAccent, modifier = Modifier.size(20.dp))
                                 }
                             }
                             Spacer(Modifier.height(6.dp))

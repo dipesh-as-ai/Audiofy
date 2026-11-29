@@ -63,6 +63,7 @@ import com.audiofy.app.ui.components.DeleteTracksConfirmDialog
 import com.audiofy.app.ui.components.MultiSelectActionBar
 import com.audiofy.app.ui.components.TrackRow
 import com.audiofy.app.ui.theme.ObsidianBg
+import com.audiofy.app.ui.theme.OnAccent
 import com.audiofy.app.ui.theme.ObsidianBorder
 import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
 import com.audiofy.app.ui.theme.PurpleBadgeText
@@ -91,7 +92,6 @@ fun LibraryScreen(
     currentPlayingTrackId: String?,
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
     onPlayQueue: (List<TrackEntity>, Boolean) -> Unit,
-    onToggleFavorite: (TrackEntity) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
@@ -179,7 +179,7 @@ fun LibraryScreen(
                     },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = PurplePrimary,
-                        selectedLabelColor = TextPrimary,
+                        selectedLabelColor = OnAccent,
                         containerColor = ObsidianSurfaceElevated,
                         labelColor = TextSecondary
                     ),
@@ -262,7 +262,7 @@ fun LibraryScreen(
                             .clickable { onPlayQueue(activeList, false) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play all", tint = TextPrimary)
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play all", tint = OnAccent)
                     }
                 }
             }
@@ -298,7 +298,6 @@ fun LibraryScreen(
                                 onLongClick = {
                                     selectedTrackIds = selectedTrackIds + track.trackId
                                 },
-                                onToggleFavorite = { onToggleFavorite(track) },
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
                                 onAddToPlaylist = { onAddToPlaylist(track) }
@@ -353,7 +352,6 @@ fun LibraryScreen(
                                 onLongClick = {
                                     selectedTrackIds = selectedTrackIds + track.trackId
                                 },
-                                onToggleFavorite = { onToggleFavorite(track) },
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
                                 onAddToPlaylist = { onAddToPlaylist(track) }
@@ -397,7 +395,6 @@ fun LibraryScreen(
                                 onLongClick = {
                                     selectedTrackIds = selectedTrackIds + track.trackId
                                 },
-                                onToggleFavorite = { onToggleFavorite(track) },
                                 onPlayNext = { onPlayNext(track) },
                                 onAddToQueue = { onAddToQueue(track) },
                                 onAddToPlaylist = { onAddToPlaylist(track) }

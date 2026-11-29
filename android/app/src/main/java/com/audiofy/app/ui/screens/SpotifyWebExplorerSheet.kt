@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.audiofy.app.data.importer.SpotifyEmbedClient
 import com.audiofy.app.ui.theme.ObsidianBg
+import com.audiofy.app.ui.theme.OnAccent
 import com.audiofy.app.ui.theme.ObsidianSurface
 import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
 import com.audiofy.app.ui.theme.PurpleBadgeText
@@ -781,9 +782,9 @@ fun SpotifyWebExplorerOverlay(
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = TextPrimary)
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = OnAccent)
                         Spacer(Modifier.width(8.dp))
-                        Text("Open Exportify in Chrome", color = TextPrimary, fontWeight = FontWeight.Bold)
+                        Text("Open Exportify in Chrome", color = OnAccent, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(
@@ -843,7 +844,7 @@ fun SpotifyWebExplorerOverlay(
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                         ) {
-                            Text("Reset & Login", color = TextPrimary)
+                            Text("Reset & Login", color = OnAccent)
                         }
                     }
                 }
@@ -912,9 +913,9 @@ fun SpotifyWebExplorerOverlay(
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                             ) {
-                                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = TextPrimary)
+                                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = OnAccent)
                                 Spacer(Modifier.width(6.dp))
-                                Text("Extract Liked Songs", color = TextPrimary, fontWeight = FontWeight.Bold)
+                                Text("Extract Liked Songs", color = OnAccent, fontWeight = FontWeight.Bold)
                             }
                         }
                     } else {
@@ -933,9 +934,9 @@ fun SpotifyWebExplorerOverlay(
                                 onClick = { webViewRef?.loadUrl(SPOTIFY_LOGIN_FOR_LIKED_URL) },
                                 colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, tint = OnAccent, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Log in", color = TextPrimary, fontWeight = FontWeight.Bold)
+                                Text("Log in", color = OnAccent, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -956,9 +957,9 @@ fun SpotifyWebExplorerOverlay(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                     ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, tint = TextPrimary)
+                        Icon(Icons.Rounded.Download, contentDescription = null, tint = OnAccent)
                         Spacer(Modifier.width(8.dp))
-                        Text(label, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        Text(label, color = OnAccent, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -1030,9 +1031,9 @@ fun SpotifyWebExplorerOverlay(
                                 onClick = { webViewRef?.loadUrl(SPOTIFY_LOGIN_FOR_LIKED_URL) },
                                 colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Rounded.Login, contentDescription = null, tint = OnAccent, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Log in", color = TextPrimary, fontWeight = FontWeight.Bold)
+                                Text("Log in", color = OnAccent, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

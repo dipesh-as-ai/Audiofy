@@ -151,9 +151,6 @@ class AudiofyViewModel @Inject constructor(
     val localTracks: StateFlow<List<TrackEntity>> = repository.localTracks
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val favoriteTracks: StateFlow<List<TrackEntity>> = repository.favoriteTracks
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
     val recentlyPlayed: StateFlow<List<TrackEntity>> = repository.recentlyPlayed
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -266,7 +263,11 @@ class AudiofyViewModel @Inject constructor(
                                 trackKey = key,
                                 title = track.title,
                                 artist = track.artist,
-                                durationMs = track.durationMs
+                                durationMs = track.durationMs,
+                                videoIdHint = listOf(track.trackId, track.spotifyTrackId.orEmpty())
+                                    .firstOrNull { it.startsWith("yt_") && it.length == 14 }
+                                    ?.removePrefix("yt_")
+                                    ?: YouTubeAudioResolver.extractVideoId(track.filePath)
                             )
                         }.getOrNull()
                         _lyricsState.value = LyricsUiState(isLoading = false, payload = payload)
@@ -487,12 +488,6 @@ class AudiofyViewModel @Inject constructor(
     fun setEqualizerBand(index: Short, levelMb: Short) = playbackController.equalizerManager.setBandLevel(index, levelMb)
     fun useEqualizerPreset(index: Short) = playbackController.equalizerManager.usePreset(index)
 
-    fun toggleFavorite(track: TrackEntity) {
-        viewModelScope.launch {
-            repository.toggleFavorite(track.trackId, track.isFavorite)
-        }
-    }
-
     fun createPlaylist(name: String, description: String = "", initialTrackId: String? = null) {
         viewModelScope.launch {
             val id = repository.createPlaylist(name, description)
@@ -572,6 +567,9 @@ class AudiofyViewModel @Inject constructor(
             _uiMessages.tryEmit("Playlist deleted")
         }
     }
+
+    val themeId: StateFlow<String> = preferences.themeId
+    fun setThemeId(id: String) = preferences.setThemeId(id)
 
     fun setMinDurationSeconds(sec: Int) = preferences.setMinDurationSeconds(sec)
     fun setExcludeVoiceClips(exclude: Boolean) = preferences.setExcludeWhatsAppAndRecordings(exclude)

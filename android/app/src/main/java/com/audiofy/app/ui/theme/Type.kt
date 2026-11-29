@@ -6,14 +6,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val AudiofyTypography = Typography(
+fun audiofyTypography(palette: AudiofyPalette) = Typography(
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.ExtraBold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
         letterSpacing = (-0.5).sp,
-        color = TextPrimary
+        color = palette.textPrimary
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -21,35 +21,35 @@ val AudiofyTypography = Typography(
         fontSize = 22.sp,
         lineHeight = 28.sp,
         letterSpacing = (-0.3).sp,
-        color = TextPrimary
+        color = palette.textPrimary
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 18.sp,
         lineHeight = 24.sp,
-        color = TextPrimary
+        color = palette.textPrimary
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 20.sp,
-        color = TextPrimary
+        color = palette.textPrimary
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 19.sp,
-        color = TextSecondary
+        color = palette.textSecondary
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        color = TextSecondary
+        color = palette.textSecondary
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -57,6 +57,6 @@ val AudiofyTypography = Typography(
         fontSize = 12.sp,
         lineHeight = 16.sp,
         letterSpacing = 0.2.sp,
-        color = TextPrimary
+        color = palette.textPrimary
     )
 )

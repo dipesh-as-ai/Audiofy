@@ -87,6 +87,7 @@ import com.audiofy.app.ui.components.ArtworkImage
 import com.audiofy.app.ui.components.TrackRow
 import com.audiofy.app.ui.components.formatTimeMs
 import com.audiofy.app.ui.theme.ObsidianBg
+import com.audiofy.app.ui.theme.OnAccent
 import com.audiofy.app.ui.theme.ObsidianBorder
 import com.audiofy.app.ui.theme.ObsidianSurface
 import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
@@ -148,7 +149,6 @@ fun SearchImportScreen(
     localSearchResults: List<TrackEntity>,
     currentPlayingTrackId: String?,
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
-    onToggleFavorite: (TrackEntity) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit
@@ -379,7 +379,6 @@ fun SearchImportScreen(
                             track = track,
                             isPlaying = track.trackId == currentPlayingTrackId,
                             onClick = { onPlayTrack(track, localSearchResults) },
-                            onToggleFavorite = { onToggleFavorite(track) },
                             onPlayNext = { onPlayNext(track) },
                             onAddToQueue = { onAddToQueue(track) },
                             onAddToPlaylist = { onAddToPlaylist(track) }
@@ -414,7 +413,7 @@ private fun SearchModeSelector(
                 label = "modeContainer"
             )
             val content by animateColorAsState(
-                targetValue = if (active) TextPrimary else TextSecondary,
+                targetValue = if (active) OnAccent else TextSecondary,
                 animationSpec = tween(durationMillis = 220),
                 label = "modeContent"
             )
@@ -642,9 +641,9 @@ private fun ExtractedSongCard(
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
             ) {
-                Icon(Icons.Rounded.Download, null, tint = TextPrimary)
+                Icon(Icons.Rounded.Download, null, tint = OnAccent)
                 Spacer(Modifier.width(4.dp))
-                Text("Download", color = TextPrimary, fontWeight = FontWeight.Bold)
+                Text("Download", color = OnAccent, fontWeight = FontWeight.Bold)
             }
         }
         val playlistUrl = song.playlistUrl
@@ -841,9 +840,9 @@ private fun SpotifyLinkPreviewBlock(
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                 ) {
-                    Icon(Icons.Rounded.Download, null, tint = TextPrimary)
+                    Icon(Icons.Rounded.Download, null, tint = OnAccent)
                     Spacer(Modifier.width(8.dp))
-                    Text("Download all ${meta.tracks.size} songs", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text("Download all ${meta.tracks.size} songs", color = OnAccent, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1060,7 +1059,7 @@ fun YouTubeExtractorBottomSheet(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                 ) {
-                    Text("Load song", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text("Load song", color = OnAccent, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -1127,9 +1126,9 @@ fun YouTubeExtractorBottomSheet(
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                             ) {
-                                Icon(Icons.Rounded.Download, null, tint = TextPrimary)
+                                Icon(Icons.Rounded.Download, null, tint = OnAccent)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Download", color = TextPrimary, fontWeight = FontWeight.Bold)
+                                Text("Download", color = OnAccent, fontWeight = FontWeight.Bold)
                             }
                         }
 

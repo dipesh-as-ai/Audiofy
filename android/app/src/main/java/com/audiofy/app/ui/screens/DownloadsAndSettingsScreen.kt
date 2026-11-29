@@ -1,6 +1,14 @@
 package com.audiofy.app.ui.screens
 
 import androidx.compose.foundation.background
+import com.audiofy.app.ui.theme.AudiofyPalettes
+import com.audiofy.app.ui.theme.AudiofyPalette
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +64,7 @@ import com.audiofy.app.data.model.DownloadStatus
 import com.audiofy.app.data.storage.ScanProgressState
 import com.audiofy.app.ui.components.ArtworkImage
 import com.audiofy.app.ui.theme.ObsidianBg
+import com.audiofy.app.ui.theme.OnAccent
 import com.audiofy.app.ui.theme.ObsidianBorder
 import com.audiofy.app.ui.theme.ObsidianSurface
 import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
@@ -134,7 +143,7 @@ fun DownloadsScreen(
                     onClick = onRequestBatteryUnrestricted,
                     colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                 ) {
-                    Text("Allow", color = TextPrimary)
+                    Text("Allow", color = OnAccent)
                 }
             }
         }
@@ -240,6 +249,8 @@ fun SettingsScreen(
     onExcludeVoiceChange: (Boolean) -> Unit,
     onConcurrencyChange: (Int) -> Unit,
     onRescanNow: () -> Unit,
+    selectedThemeId: String,
+    onThemeChange: (String) -> Unit,
     onBack: () -> Unit
 ) {
     LazyColumn(
@@ -259,6 +270,33 @@ fun SettingsScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                 }
                 Text("Settings & Storage", style = MaterialTheme.typography.headlineMedium)
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianSurface)
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .padding(16.dp)
+            ) {
+                Text("Appearance", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    AudiofyPalettes.all.forEach { palette ->
+                        ThemeSwatch(
+                            palette = palette,
+                            selected = palette.id == selectedThemeId,
+                            onClick = { onThemeChange(palette.id) }
+                        )
+                    }
+                }
             }
         }
 
@@ -309,7 +347,7 @@ fun SettingsScreen(
                     Switch(
                         checked = settings.excludeWhatsAppAndRecordings,
                         onCheckedChange = onExcludeVoiceChange,
-                        colors = SwitchDefaults.colors(checkedThumbColor = TextPrimary, checkedTrackColor = PurplePrimary)
+                        colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = PurplePrimary)
                     )
                 }
 
@@ -321,7 +359,7 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = if (scanState.isScanning) "Scanning Storage..." else "Rescan Internal Storage (${scanState.lastScanCount} tracks)",
-                        color = TextPrimary,
+                        color = OnAccent,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -353,7 +391,7 @@ fun SettingsScreen(
                             label = { Text("$count") },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = PurplePrimary,
-                                selectedLabelColor = TextPrimary,
+                                selectedLabelColor = OnAccent,
                                 containerColor = ObsidianSurfaceElevated,
                                 labelColor = TextSecondary
                             )
@@ -395,10 +433,65 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                     ) {
-                        Text("Allow Unrestricted Background Activity", color = TextPrimary, fontWeight = FontWeight.Bold)
+                        Text("Allow Unrestricted Background Activity", color = OnAccent, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ThemeSwatch(
+    palette: AudiofyPalette,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(60.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(palette.bg)
+                .border(
+                    width = if (selected) 3.dp else 1.dp,
+                    color = if (selected) PurpleGlow else ObsidianBorder,
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) {
+                    Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = palette.onAccent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = palette.displayName,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) TextPrimary else TextSecondary,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            textAlign = TextAlign.Center
+        )
     }
 }
