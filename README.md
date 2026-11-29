@@ -10,7 +10,7 @@ Free · No account · No ads · Android 8.0+
 
 **[Download Audiofy.apk (latest)](https://github.com/dipesh-as-ai/Audiofy/releases/latest/download/Audiofy.apk)**
 
-All versions, release notes and checksums are on the [Releases page](https://github.com/dipesh-as-ai/Audiofy/releases).
+Website: **https://dipesh-as-ai.github.io/Audiofy/** · All versions, release notes and checksums: [Releases](https://github.com/dipesh-as-ai/Audiofy/releases)
 
 ## Install
 
@@ -33,11 +33,18 @@ All versions, release notes and checksums are on the [Releases page](https://git
 ## Is it safe?
 
 - Asks only for what a music player needs: audio/storage access, notifications, network.
-- No trackers, no analytics, no account.
+- No trackers, no analytics, no account. Reviews, bug reports and crash reports are sent **only when you tap Send**, with just the app version, Android version and phone model attached.
+- Once a day the app checks GitHub for a newer release so it can show an Update button. It sends nothing about you.
 - Every release is signed with the same key, and the APK's **SHA-256** is published in the release notes. To verify:
   - Windows: `certutil -hashfile Audiofy.apk SHA256`
   - macOS/Linux: `shasum -a 256 Audiofy.apk`
 - Signing certificate SHA-256: `3292a0d5b323571c2f838942c83af137efbb1722d4f31fd9f3a0716e01897529`
+
+## Feedback
+
+- In the app: **Settings → About & feedback** (no account needed)
+- Bugs and ideas: [GitHub Issues](https://github.com/dipesh-as-ai/Audiofy/issues/new/choose) · Questions: [Discussions](https://github.com/dipesh-as-ai/Audiofy/discussions)
+- Growth numbers: [metrics/](metrics/README.md)
 
 ## Build from source
 
