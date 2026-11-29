@@ -729,6 +729,9 @@ class YouTubeAudioResolver @Inject constructor(
 
             val contentRange = resp.header("Content-Range")
             val totalSize = parseTotalBytesFromContentRange(contentRange) ?: -1L
+            if (totalSize > MAX_DOWNLOAD_BYTES || body.contentLength() > MAX_DOWNLOAD_BYTES) {
+                throw IOException("Audio stream too large (${totalSize.coerceAtLeast(body.contentLength())} bytes)")
+            }
 
             // If server returned 206 and file is larger than initial chunk, parallelize remaining ranges
             if (resp.code == 206 && totalSize > firstChunkSize) {
@@ -798,6 +801,9 @@ class YouTubeAudioResolver @Inject constructor(
                         if (read == -1) break
                         output.write(buffer, 0, read)
                         downloadedBytes += read
+                        if (downloadedBytes > MAX_DOWNLOAD_BYTES) {
+                            throw IOException("Audio stream exceeded ${MAX_DOWNLOAD_BYTES} bytes")
+                        }
                         if (totalBytes > 0) {
                             val pct = ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
                             if (pct != lastReportedPct) {
@@ -832,6 +838,8 @@ class YouTubeAudioResolver @Inject constructor(
     }
 
     companion object {
+        /** Hard cap per track (a 3h lossless-ish stream is well under this). */
+        private const val MAX_DOWNLOAD_BYTES = 1024L * 1024L * 1024L
         private const val MAX_PLAYLIST_ITEMS = 500
         private const val MAX_PLAYLIST_PAGES = 10
         private val WEBMA_OR_OPUS_FORMATS = setOf(

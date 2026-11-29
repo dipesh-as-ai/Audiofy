@@ -11,6 +11,7 @@ import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -25,6 +26,25 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+
+/**
+ * Root node handed to every MediaBrowser that connects (lock screen, Bluetooth, Android Auto,
+ * OEM media controls). Media3 requires the root's metadata to declare isBrowsable/isPlayable;
+ * a bare MediaItem throws "mediaMetadata must specify isBrowsable" inside onGetRoot and
+ * crashes the whole app process, even while it's in the background.
+ */
+internal fun buildLibraryRootItem(): MediaItem =
+    MediaItem.Builder()
+        .setMediaId(AudiofyMediaService.LIBRARY_ROOT_ID)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle("Audiofy")
+                .setIsBrowsable(true)
+                .setIsPlayable(false)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                .build()
+        )
+        .build()
 
 @AndroidEntryPoint
 class AudiofyMediaService : MediaLibraryService() {
@@ -88,12 +108,8 @@ class AudiofyMediaService : MediaLibraryService() {
                     session: MediaLibrarySession,
                     browser: MediaSession.ControllerInfo,
                     params: LibraryParams?
-                ): ListenableFuture<LibraryResult<MediaItem>> {
-                    val rootItem = MediaItem.Builder()
-                        .setMediaId("audiofy_root")
-                        .build()
-                    return Futures.immediateFuture(LibraryResult.ofItem(rootItem, params))
-                }
+                ): ListenableFuture<LibraryResult<MediaItem>> =
+                    Futures.immediateFuture(LibraryResult.ofItem(buildLibraryRootItem(), params))
             }
         )
             .setSessionActivity(pendingIntent)
@@ -161,6 +177,7 @@ class AudiofyMediaService : MediaLibraryService() {
     }
 
     companion object {
+        const val LIBRARY_ROOT_ID = "audiofy_root"
         const val PLAYBACK_NOTIFICATION_ID = 1001
         const val ACTION_START_FOREGROUND = "com.audiofy.app.ACTION_START_FOREGROUND"
     }

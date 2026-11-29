@@ -22,7 +22,11 @@ class AudioTagger @Inject constructor(
                 .build()
             httpClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching false
-                val bytes = resp.body?.bytes() ?: return@runCatching false
+                val body = resp.body ?: return@runCatching false
+                // Cover art is never legitimately this large; refuse rather than buffer it in memory
+                if (body.contentLength() > MAX_COVER_BYTES) return@runCatching false
+                val bytes = body.bytes()
+                if (bytes.size > MAX_COVER_BYTES) return@runCatching false
                 if (bytes.size < 256) return@runCatching false
                 destFile.parentFile?.mkdirs()
                 destFile.writeBytes(bytes)
@@ -71,4 +75,8 @@ class AudioTagger @Inject constructor(
         parsed.commit()
         true
     }.getOrDefault(false)
+
+    private companion object {
+        const val MAX_COVER_BYTES = 10L * 1024L * 1024L
+    }
 }

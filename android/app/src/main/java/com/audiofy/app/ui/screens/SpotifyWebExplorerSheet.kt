@@ -102,6 +102,29 @@ internal fun hasSpotifyAuthCookie(cookieHeader: String?): Boolean {
     }
 }
 
+/** Upper bound for the liked-songs JSON handed over the JS bridge (~50k tracks). */
+internal const val MAX_LIKED_PAYLOAD_CHARS = 8_000_000
+
+/**
+ * The `AudiofyBridge` JS interface is injected into every page this WebView loads (including
+ * exportify.net and any link a user follows), so each bridge call is only honoured while the
+ * main frame is an https *.spotify.com page.
+ */
+internal fun isTrustedBridgeOrigin(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    if (uri.rawUserInfo != null) return false
+    val host = uri.host?.lowercase() ?: return false
+    return host == "spotify.com" || host.endsWith(".spotify.com")
+}
+
+internal fun isAcceptableLikedPayload(json: String): Boolean {
+    if (json.length > MAX_LIKED_PAYLOAD_CHARS) return false
+    val trimmed = json.trim()
+    return trimmed.startsWith("[") && trimmed.endsWith("]")
+}
+
 private fun hasAnySpotifySessionCookie(): Boolean {
     val cm = CookieManager.getInstance()
     return hasSpotifyAuthCookie(cm.getCookie(SPOTIFY_HOME_URL)) ||
@@ -542,7 +565,7 @@ fun SpotifyWebExplorerOverlay(
                             textZoom = 100
                             javaScriptCanOpenWindowsAutomatically = true
                             setSupportMultipleWindows(true)
-                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             mediaPlaybackRequiresUserGesture = false
                             userAgentString = if (desktopMode) desktopUserAgent else mobileUserAgent
                         }
@@ -552,6 +575,7 @@ fun SpotifyWebExplorerOverlay(
                                 @JavascriptInterface
                                 fun onUrlChanged(url: String) {
                                     post {
+                                        if (!isTrustedBridgeOrigin(this@apply.url)) return@post
                                         currentUrl = url
                                         if (hasAnySpotifySessionCookie()) {
                                             isLoggedIn = true
@@ -562,6 +586,7 @@ fun SpotifyWebExplorerOverlay(
                                 @JavascriptInterface
                                 fun onAuthStateChanged(loggedIn: Boolean) {
                                     post {
+                                        if (!isTrustedBridgeOrigin(this@apply.url)) return@post
                                         isLoggedIn = loggedIn
                                     }
                                 }
@@ -569,6 +594,7 @@ fun SpotifyWebExplorerOverlay(
                                 @JavascriptInterface
                                 fun onPlaybackBlockedDetected() {
                                     post {
+                                        if (!isTrustedBridgeOrigin(this@apply.url)) return@post
                                         // If Spotify rejected mobile UA after login, auto-retry once with Desktop UA
                                         if (!desktopMode && !userPinnedMobile) {
                                             desktopMode = true
@@ -582,13 +608,21 @@ fun SpotifyWebExplorerOverlay(
 
                                 @JavascriptInterface
                                 fun onLikedProgress(count: Int) {
-                                    post { capturedLikedCount = count }
+                                    post {
+                                        if (!isTrustedBridgeOrigin(this@apply.url)) return@post
+                                        capturedLikedCount = count
+                                    }
                                 }
 
                                 @JavascriptInterface
                                 fun onLikedComplete(jsonArray: String) {
                                     post {
+                                        if (!isTrustedBridgeOrigin(this@apply.url)) return@post
                                         isExtractingLiked = false
+                                        if (!isAcceptableLikedPayload(jsonArray)) {
+                                            pageError = "Liked Songs data was too large or malformed."
+                                            return@post
+                                        }
                                         CookieManager.getInstance().flush()
                                         onImportLikedTracksJson(jsonArray)
                                     }

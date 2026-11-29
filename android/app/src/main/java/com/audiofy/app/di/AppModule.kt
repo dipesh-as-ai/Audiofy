@@ -30,7 +30,13 @@ object AppModule {
             context,
             AudiofyDatabase::class.java,
             "audiofy.db"
-        ).fallbackToDestructiveMigration().build()
+        )
+            // Public builds must never silently wipe a user's playlists/library on upgrade.
+            // v1 was a pre-release schema; every bump from v2 onward needs an explicit Migration
+            // (schemas are exported to app/schemas for MigrationTestHelper).
+            .fallbackToDestructiveMigrationFrom(1)
+            .fallbackToDestructiveMigrationOnDowngrade()
+            .build()
 
     @Provides
     fun provideTrackDao(db: AudiofyDatabase): TrackDao = db.trackDao()

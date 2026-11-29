@@ -80,15 +80,21 @@ class MediaStoreWriter @Inject constructor(
             val uri: Uri = resolver.insert(collectionUri, values)
                 ?: throw IllegalStateException("Failed to create MediaStore entry for $cleanFile")
 
-            resolver.openOutputStream(uri)?.use { out ->
-                sourceTempFile.inputStream().use { input ->
-                    input.copyTo(out)
-                }
-            } ?: throw IllegalStateException("Failed to open output stream for $uri")
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    sourceTempFile.inputStream().use { input ->
+                        input.copyTo(out)
+                    }
+                } ?: throw IllegalStateException("Failed to open output stream for $uri")
 
-            values.clear()
-            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (t: Throwable) {
+                // Don't leave an orphaned IS_PENDING row / half-written file in the user's library
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
+            }
 
             var actualPath = uri.toString()
             resolver.query(

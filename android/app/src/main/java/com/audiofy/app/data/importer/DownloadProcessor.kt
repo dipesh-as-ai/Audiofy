@@ -11,6 +11,7 @@ import com.audiofy.app.data.model.DownloadStatus
 import com.audiofy.app.data.model.TrackSource
 import com.audiofy.app.data.storage.MediaStoreWriter
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -160,6 +161,10 @@ class DownloadProcessor @Inject constructor(
             }
 
             downloadDao.markCompleted(job.jobId, DownloadStatus.COMPLETED, saved.filePath)
+        } catch (ce: CancellationException) {
+            // Service stopped mid-download: leave the job in its in-flight state so
+            // resetInterruptedJobs() re-queues it on the next start instead of marking it FAILED.
+            throw ce
         } catch (t: Throwable) {
             downloadDao.updateProgress(
                 jobId = job.jobId,

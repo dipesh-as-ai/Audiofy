@@ -18,6 +18,7 @@ import com.audiofy.app.R
 import com.audiofy.app.data.local.AudiofyPreferences
 import com.audiofy.app.data.local.DownloadDao
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,8 +46,12 @@ class AudiofyDownloadService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    @Volatile
+    private var lastStartId = 0
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        promoteToForeground(buildNotification(0, 0, "Preparing Spotify download..."))
+        lastStartId = startId
+        promoteToForeground(buildNotification(0, 0, "Preparing download..."))
         acquireLocks()
         ensureQueueDrainRunning()
         return START_STICKY
@@ -64,10 +69,11 @@ class AudiofyDownloadService : Service() {
         }
     }
 
+    @Synchronized
     private fun ensureQueueDrainRunning() {
         if (drainJob?.isActive == true) return
         drainJob = serviceScope.launch {
-            try {
+            run {
                 // Recover any interrupted downloads if the process restarted
                 downloadDao.resetInterruptedJobs()
 
@@ -101,10 +107,19 @@ class AudiofyDownloadService : Service() {
                         }
                     }.awaitAll()
                 }
-            } finally {
-                releaseLocks()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+            }
+        }.also { job ->
+            job.invokeOnCompletion { cause ->
+                if (cause is CancellationException) return@invokeOnCompletion
+                // Only stop for the latest start request. If a new import arrived while the loop was
+                // finishing, stopSelfResult() returns false and we drain again instead of leaving
+                // queued jobs stranded behind a foreground notification.
+                if (stopSelfResult(lastStartId)) {
+                    releaseLocks()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } else {
+                    ensureQueueDrainRunning()
+                }
             }
         }
     }
@@ -126,9 +141,9 @@ class AudiofyDownloadService : Service() {
         )
 
         val titleText = if (total > 0) {
-            "Importing Spotify Music ($completed/$total)"
+            "Downloading music ($completed/$total)"
         } else {
-            "Importing Spotify Music"
+            "Downloading music"
         }
 
         return NotificationCompat.Builder(this, AudiofyApp.DOWNLOAD_CHANNEL_ID)

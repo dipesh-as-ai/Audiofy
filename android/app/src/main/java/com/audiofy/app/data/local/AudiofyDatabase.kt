@@ -12,7 +12,7 @@ import androidx.room.TypeConverters
         DownloadJobEntity::class
     ],
     version = 2,
-    exportSchema = false
+    exportSchema = true
 )
 @TypeConverters(AudiofyTypeConverters::class)
 abstract class AudiofyDatabase : RoomDatabase() {

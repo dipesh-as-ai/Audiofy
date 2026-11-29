@@ -66,6 +66,8 @@ class PlaybackController @Inject constructor(
     private var lastRecordedTrackId: String? = null
     private var lastSnapshotPersistMs: Long = 0L
     private var pendingPlayRequest: Triple<List<TrackEntity>, Int, Boolean>? = null
+    // Declared before init{} so its initializer can't reset the flag after connectToService() sets it
+    private var isConnecting = false
 
     private val _previewReplayRequests = MutableSharedFlow<PreviewTrackRequest>(extraBufferCapacity = 1)
     val previewReplayRequests: SharedFlow<PreviewTrackRequest> = _previewReplayRequests.asSharedFlow()
@@ -85,11 +87,36 @@ class PlaybackController @Inject constructor(
         connectToService()
     }
 
+    /**
+     * Returns a connected controller, or null after kicking off a reconnect. The media service is
+     * destroyed on task removal / system kill while this singleton survives, so a cached controller
+     * can go stale; without reconnecting, every later play/pause would silently no-op.
+     */
+    private fun liveController(): MediaController? {
+        val mc = controller
+        if (mc != null && mc.isConnected) return mc
+        controller = null
+        connectToService()
+        return null
+    }
+
     private fun connectToService() {
+        if (isConnecting || controller?.isConnected == true) return
+        isConnecting = true
         val sessionToken = SessionToken(context, ComponentName(context, AudiofyMediaService::class.java))
-        val future = MediaController.Builder(context, sessionToken).buildAsync()
+        val future = MediaController.Builder(context, sessionToken)
+            .setListener(object : MediaController.Listener {
+                override fun onDisconnected(disconnected: MediaController) {
+                    if (controller === disconnected) {
+                        controller = null
+                        positionJob?.cancel()
+                    }
+                }
+            })
+            .buildAsync()
         future.addListener(
             {
+                isConnecting = false
                 runCatching {
                     val mc = future.get()
                     controller = mc
@@ -280,7 +307,7 @@ class PlaybackController @Inject constructor(
 
     fun playOnlinePreview(request: PreviewTrackRequest, streamUrl: String) {
         ensureForegroundMediaServiceStarted()
-        val mc = controller ?: return
+        val mc = liveController() ?: return
 
         val previewTrack = TrackEntity(
             trackId = "preview_${request.id}",
@@ -345,7 +372,7 @@ class PlaybackController @Inject constructor(
         if (tracks.isEmpty()) return
         ensureForegroundMediaServiceStarted()
 
-        val mc = controller
+        val mc = liveController()
         if (mc == null) {
             pendingPlayRequest = Triple(tracks, startIndex, shuffle)
             return
@@ -382,7 +409,7 @@ class PlaybackController @Inject constructor(
     }
 
     fun addToQueue(track: TrackEntity) {
-        val mc = controller ?: return
+        val mc = liveController() ?: return
         if (_uiState.value.queue.isEmpty() || _uiState.value.isPreviewMode) {
             playTrack(track)
             return
@@ -393,7 +420,7 @@ class PlaybackController @Inject constructor(
     }
 
     fun playNext(track: TrackEntity) {
-        val mc = controller ?: return
+        val mc = liveController() ?: return
         val currentQueue = _uiState.value.queue
         if (currentQueue.isEmpty() || _uiState.value.isPreviewMode) {
             playTrack(track)
@@ -407,7 +434,7 @@ class PlaybackController @Inject constructor(
     }
 
     fun skipToQueueIndex(index: Int) {
-        val mc = controller ?: return
+        val mc = liveController() ?: return
         if (index !in _uiState.value.queue.indices) return
         ensureForegroundMediaServiceStarted()
         if (mc.mediaItemCount == 0) {
@@ -420,7 +447,7 @@ class PlaybackController @Inject constructor(
     }
 
     fun togglePlayPause() {
-        val mc = controller ?: return
+        val mc = liveController() ?: return
         if (mc.isPlaying) {
             mc.pause()
             return
@@ -444,12 +471,12 @@ class PlaybackController @Inject constructor(
     }
 
     fun skipNext() {
-        val mc = controller ?: return
+        val mc = liveController() ?: return
         if (mc.hasNextMediaItem()) mc.seekToNextMediaItem()
     }
 
     fun skipPrevious() {
-        val mc = controller ?: return
+        val mc = liveController() ?: return
         if (mc.currentPosition > 3500L) {
             mc.seekTo(0L)
             _positionMs.value = 0L
@@ -462,7 +489,7 @@ class PlaybackController @Inject constructor(
     }
 
     fun seekTo(positionMs: Long) {
-        val mc = controller ?: return
+        val mc = liveController() ?: return
         val clamped = positionMs.coerceAtLeast(0L)
         if (mc.mediaItemCount > 0) {
             mc.seekTo(clamped)
@@ -472,14 +499,14 @@ class PlaybackController @Inject constructor(
     }
 
     fun toggleShuffle() {
-        val mc = controller ?: return
+        val mc = liveController() ?: return
         val next = !mc.shuffleModeEnabled
         mc.shuffleModeEnabled = next
         _uiState.update { it.copy(shuffleEnabled = next) }
     }
 
     fun cycleRepeatMode() {
-        val mc = controller ?: return
+        val mc = liveController() ?: return
         val next = when (mc.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
