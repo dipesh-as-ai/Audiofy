@@ -3,7 +3,7 @@
   // Google Analytics 4 measurement id (website only; the app has no analytics). Empty = off.
   const GA_ID = "G-MZT8M6C4MF";
   // Public Google Form for no-account reviews. Empty = fall back to GitHub Discussions.
-  const FEEDBACK_FORM_URL = "";
+  const FEEDBACK_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLScyIg2CPXZfwOOYnQcBidtB7B0ka_so5eJgRpkx9J8OA7nk0w/viewform";
   const REPO = "dipesh-as-ai/Audiofy";
 
   // ---- Analytics -----------------------------------------------------------------------------

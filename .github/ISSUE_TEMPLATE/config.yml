@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Quick review or bug report (no GitHub account needed)
+    url: https://docs.google.com/forms/d/e/1FAIpQLScyIg2CPXZfwOOYnQcBidtB7B0ka_so5eJgRpkx9J8OA7nk0w/viewform
+    about: Rate Audiofy or tell us what broke in under a minute.
+  - name: Questions and ideas
+    url: https://github.com/dipesh-as-ai/Audiofy/discussions
+    about: Ask the community or suggest what to build next.

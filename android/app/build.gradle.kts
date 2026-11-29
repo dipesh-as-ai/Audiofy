@@ -27,8 +27,8 @@ android {
 
         // Public Google Form that receives in-app reviews/bug reports (not a secret: anyone can submit it).
         // Empty = not set up yet; the app then falls back to a pre-filled GitHub issue.
-        buildConfigField("String", "FEEDBACK_FORM_ID", "\"\"")
-        buildConfigField("String", "FEEDBACK_ENTRIES", "\"\"")
+        buildConfigField("String", "FEEDBACK_FORM_ID", "\"1FAIpQLScyIg2CPXZfwOOYnQcBidtB7B0ka_so5eJgRpkx9J8OA7nk0w\"")
+        buildConfigField("String", "FEEDBACK_ENTRIES", "\"type=entry.1079564381;rating=entry.883694758;message=entry.387585814;contact=entry.490220855;version=entry.1394719541;android=entry.1232257382;device=entry.635850224;theme=entry.1957524661;crash=entry.1179070046\"")
         vectorDrawables {
             useSupportLibrary = true
         }
