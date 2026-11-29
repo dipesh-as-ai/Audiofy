@@ -80,4 +80,31 @@ class AudiofyNavigationTest {
         assertTrue(restored.handleSystemBack())
         assertFalse(restored.activeTabHasNestedStack)
     }
+
+    @Test
+    fun `playlists tab keeps its own stack and survives save-restore`() {
+        val navState = AudiofyNavState()
+        navState.selectTab(BottomTab.PLAYLISTS)
+        navState.navigateInActiveTab(AppDestination.PlaylistDetail("pl_42"))
+
+        val restored = AudiofyNavState.restoreFromState(navState.serializeState())
+        assertEquals(BottomTab.PLAYLISTS, restored.selectedTab)
+        assertEquals(AppDestination.PlaylistDetail("pl_42"), restored.currentDestination)
+        assertTrue(restored.handleSystemBack())
+        assertEquals(AppDestination.TabRoot(BottomTab.PLAYLISTS), restored.currentDestination)
+    }
+
+    @Test
+    fun `state saved before the playlists tab existed still restores`() {
+        val legacy = listOf(
+            "tabs:HOME,SEARCH",
+            "stack:HOME:root|HOME",
+            "stack:EXPLORE:root|EXPLORE",
+            "stack:SEARCH:root|SEARCH",
+            "stack:LIBRARY:root|LIBRARY"
+        )
+        val restored = AudiofyNavState.restoreFromState(legacy)
+        assertEquals(BottomTab.SEARCH, restored.selectedTab)
+        assertEquals(listOf(AppDestination.TabRoot(BottomTab.PLAYLISTS)), restored.stackFor(BottomTab.PLAYLISTS))
+    }
 }

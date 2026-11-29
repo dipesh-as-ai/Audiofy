@@ -275,7 +275,7 @@ fun LibraryScreen(
             when (activeFilter) {
                 LibraryFilter.ALL -> {
                     if (allTracks.isEmpty()) {
-                        item { EmptyLibraryHint("No songs detected yet. Grant storage permission or import from Spotify.") }
+                        item { EmptyLibraryHint("No songs yet. Grant storage permission, or search a song in the Search tab.") }
                     } else {
                         items(allTracks, key = { "all_${it.trackId}" }) { track ->
                             val isSelected = track.trackId in selectedTrackIds
@@ -330,7 +330,7 @@ fun LibraryScreen(
                         )
                     }
                     if (downloadedTracks.isEmpty()) {
-                        item { EmptyLibraryHint("No downloaded Spotify songs yet. Paste a Spotify link in the Import tab!") }
+                        item { EmptyLibraryHint("Nothing downloaded yet. Search a song or paste a playlist link in the Search tab.") }
                     } else {
                         items(downloadedTracks, key = { "dl_${it.trackId}" }) { track ->
                             val isSelected = track.trackId in selectedTrackIds
@@ -364,7 +364,7 @@ fun LibraryScreen(
 
                 LibraryFilter.PLAYLISTS -> {
                     if (playlists.isEmpty()) {
-                        item { EmptyLibraryHint("Create a playlist or import a Spotify playlist to see it here.") }
+                        item { EmptyLibraryHint("Create a playlist, or import one from the Search tab, to see it here.") }
                     } else {
                         items(playlists, key = { "pl_${it.playlist.playlistId}" }) { pl ->
                             PlaylistListRow(pl = pl, onClick = { onOpenPlaylist(pl.playlist.playlistId) })
@@ -518,9 +518,10 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun PlaylistListRow(
+internal fun PlaylistListRow(
     pl: PlaylistWithCount,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    trailing: @Composable () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -547,7 +548,7 @@ private fun PlaylistListRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (pl.playlist.source == PlaylistSource.SPOTIFY_IMPORT || pl.playlist.source == PlaylistSource.YOUTUBE_IMPORT) {
                     Text(
-                        text = if (pl.playlist.source == PlaylistSource.YOUTUBE_IMPORT) "YOUTUBE" else "SPOTIFY",
+                        text = "IMPORTED",
                         style = MaterialTheme.typography.bodySmall,
                         color = PurpleBadgeText,
                         fontWeight = FontWeight.Bold,
@@ -564,6 +565,7 @@ private fun PlaylistListRow(
                 )
             }
         }
+        trailing()
     }
 }
 

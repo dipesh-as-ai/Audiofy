@@ -1,6 +1,17 @@
 package com.audiofy.app.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -107,7 +118,6 @@ fun SearchImportScreen(
     youtubeSearchState: OnlineSearchUiState,
     youtubeUrlInput: String,
     youtubeExtractState: YouTubeExtractUiState,
-    hasSpotifyApiKeys: Boolean,
     onOnlineQueryChange: (String) -> Unit,
     onPerformOnlineSearch: (String) -> Unit,
     onOpenLikedSongsWeb: () -> Unit,
@@ -144,8 +154,56 @@ fun SearchImportScreen(
     onAddToPlaylist: (TrackEntity) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
-    var spotifyCategory by rememberSaveable { mutableStateOf(OnlineCategory.ALL) }
-    var youtubeCategory by rememberSaveable { mutableStateOf(OnlineCategory.ALL) }
+    var songsCategory by rememberSaveable { mutableStateOf(OnlineCategory.ALL) }
+    var videosCategory by rememberSaveable { mutableStateOf(OnlineCategory.ALL) }
+
+    // One field drives every mode; each mode keeps its own query in the ViewModel.
+    val query = when (searchEngineMode) {
+        SearchEngineMode.SPOTIFY ->
+            if (spotifyUrlInput.isNotBlank() && onlineSearchState.query.isBlank()) spotifyUrlInput
+            else onlineSearchState.query
+        SearchEngineMode.YOUTUBE -> youtubeUrlInput
+        SearchEngineMode.LOCAL -> localSearchQuery
+    }
+    val onQueryChange: (String) -> Unit = { text ->
+        when (searchEngineMode) {
+            SearchEngineMode.SPOTIFY -> {
+                onOnlineQueryChange(text)
+                onSpotifyUrlChange(text)
+            }
+            SearchEngineMode.YOUTUBE -> onYouTubeQueryChange(text)
+            SearchEngineMode.LOCAL -> onLocalSearchQueryChange(text)
+        }
+    }
+    val onSubmit: (String) -> Unit = { text ->
+        when (searchEngineMode) {
+            SearchEngineMode.SPOTIFY -> onPerformOnlineSearch(text)
+            SearchEngineMode.YOUTUBE -> onSubmitYouTubeSearchOrLink(text)
+            SearchEngineMode.LOCAL -> Unit // filters as you type
+        }
+    }
+    val onClear: () -> Unit = {
+        when (searchEngineMode) {
+            SearchEngineMode.SPOTIFY -> {
+                onOnlineQueryChange("")
+                onSpotifyUrlChange("")
+                onClearSpotifyPreview()
+            }
+            SearchEngineMode.YOUTUBE -> onClearYouTubeSearch()
+            SearchEngineMode.LOCAL -> onLocalSearchQueryChange("")
+        }
+    }
+    val onPaste: (() -> Unit)? = if (searchEngineMode == SearchEngineMode.LOCAL) {
+        null
+    } else {
+        {
+            val clip = clipboard.getText()?.text.orEmpty().trim()
+            if (clip.isNotBlank()) {
+                onQueryChange(clip)
+                onSubmit(clip)
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -153,48 +211,39 @@ fun SearchImportScreen(
             .background(ObsidianBg),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Search",
-                    style = MaterialTheme.typography.headlineLarge,
-                    modifier = Modifier.weight(1f)
+        item(key = "search_header") {
+            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+                Text(text = "Search", style = MaterialTheme.typography.headlineLarge)
+                Spacer(Modifier.height(14.dp))
+                SearchModeSelector(selected = searchEngineMode, onSelect = onSearchEngineModeChange)
+                Spacer(Modifier.height(12.dp))
+                UnifiedSearchField(
+                    value = query,
+                    placeholder = when (searchEngineMode) {
+                        SearchEngineMode.SPOTIFY -> "Song, artist or playlist link"
+                        SearchEngineMode.YOUTUBE -> "Search YouTube or paste a link"
+                        SearchEngineMode.LOCAL -> "Songs, artists or albums on this phone"
+                    },
+                    onValueChange = onQueryChange,
+                    onSubmit = { onSubmit(query) },
+                    onClear = onClear,
+                    onPaste = onPaste
                 )
-                // Quick Spotify <-> YouTube Switcher pill
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(ObsidianSurfaceElevated)
-                        .border(1.dp, ObsidianBorder, CircleShape)
-                        .padding(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf(SearchEngineMode.SPOTIFY, SearchEngineMode.YOUTUBE).forEach { engine ->
-                        val active = searchEngineMode == engine
-                        Text(
-                            text = engine.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (active) TextPrimary else TextSecondary,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (active) PurplePrimary else ObsidianSurfaceElevated)
-                                .clickable { onSearchEngineModeChange(engine) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = when (searchEngineMode) {
+                        SearchEngineMode.SPOTIFY -> "Songs, albums and playlists. Paste a playlist link to import it."
+                        SearchEngineMode.YOUTUBE -> "Covers, remixes and live versions. Paste a video or playlist link."
+                        SearchEngineMode.LOCAL -> "Everything on your phone and in your downloads."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp)
+                )
             }
-            Spacer(Modifier.height(4.dp))
         }
 
         if (activeDownloads.isNotEmpty()) {
-            item {
+            item(key = "search_downloads") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -202,15 +251,15 @@ fun SearchImportScreen(
                         .clip(RoundedCornerShape(12.dp))
                         .background(PurpleDeep.copy(alpha = 0.65f))
                         .clickable(onClick = onOpenDownloadsScreen)
-                        .padding(12.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CircularProgressIndicator(color = PurpleGlow, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "Downloading ${activeDownloads.size} tracks...",
+                        text = "Downloading ${activeDownloads.size} ${if (activeDownloads.size == 1) "song" else "songs"}",
                         color = TextPrimary,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.weight(1f)
                     )
                     Text("View", color = PurpleSoft, fontWeight = FontWeight.Bold)
@@ -220,153 +269,7 @@ fun SearchImportScreen(
 
         when (searchEngineMode) {
             SearchEngineMode.SPOTIFY -> {
-                val displayInput = if (spotifyUrlInput.isNotBlank() && onlineSearchState.query.isBlank()) {
-                    spotifyUrlInput
-                } else {
-                    onlineSearchState.query
-                }
-
-                item {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        OutlinedTextField(
-                            value = displayInput,
-                            onValueChange = {
-                                onOnlineQueryChange(it)
-                                onSpotifyUrlChange(it)
-                            },
-                            placeholder = { Text("Search songs, playlists, or paste Spotify link...", color = TextSecondary) },
-                            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = PurpleSoft) },
-                            trailingIcon = {
-                                if (displayInput.isNotBlank()) {
-                                    IconButton(onClick = {
-                                        onOnlineQueryChange("")
-                                        onSpotifyUrlChange("")
-                                        onClearSpotifyPreview()
-                                    }) {
-                                        Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = TextSecondary)
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { onPerformOnlineSearch(displayInput) }),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = PurpleGlow,
-                                unfocusedBorderColor = ObsidianBorder,
-                                focusedContainerColor = ObsidianSurface,
-                                unfocusedContainerColor = ObsidianSurface,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            )
-                        )
-
-                        Spacer(Modifier.height(8.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = { onPerformOnlineSearch(displayInput) },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
-                            ) {
-                                Icon(Icons.Rounded.Search, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Search Spotify", color = TextPrimary, fontWeight = FontWeight.Bold)
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    val clip = clipboard.getText()?.text.orEmpty()
-                                    if (clip.isNotBlank()) {
-                                        onOnlineQueryChange(clip)
-                                        onSpotifyUrlChange(clip)
-                                        onPerformOnlineSearch(clip)
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, PurpleSoft.copy(alpha = 0.6f))
-                            ) {
-                                Icon(Icons.Rounded.ContentPaste, null, tint = PurpleSoft, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Paste Link", color = PurpleBadgeText)
-                            }
-                        }
-
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (hasSpotifyApiKeys) "Spotify Web API • Tap song to Preview" else "Catalog Search + Spotify Link • Tap song to Preview",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = PurpleSoft,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = { onSearchEngineModeChange(SearchEngineMode.YOUTUBE) }) {
-                                Text("Switch to YouTube", color = PurpleGlow, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-
-                        Spacer(Modifier.height(6.dp))
-
-                        // Import Private Spotify Liked Songs Card
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(ObsidianSurfaceElevated)
-                                .border(1.dp, PurplePrimary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                                .padding(12.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = PurpleGlow, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "Import Private Liked Songs",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = "Spotify Liked Songs has no share link. Sign in via Spotify Web or import YourLibrary.json / Exportify CSV.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = onOpenLikedSongsWeb,
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
-                                ) {
-                                    Icon(Icons.Rounded.Public, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Spotify Web", color = TextPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                }
-                                OutlinedButton(
-                                    onClick = onPickLikedSongsFile,
-                                    modifier = Modifier.weight(1f),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, PurpleSoft.copy(alpha = 0.6f))
-                                ) {
-                                    Icon(Icons.Rounded.UploadFile, null, tint = PurpleSoft, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("JSON / CSV", color = PurpleBadgeText, style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Pasted Spotify Song / Playlist Preview Card
-                item {
+                item(key = "songs_link_preview") {
                     SpotifyLinkPreviewBlock(
                         previewState = spotifyLinkPreviewState,
                         onStartImport = onStartSpotifyImport,
@@ -375,292 +278,103 @@ fun SearchImportScreen(
                     )
                 }
 
-                // Keyword Search Results
-                if (onlineSearchState.isSearching) {
-                    item { LoadingRow("Searching songs & playlists...") }
-                }
-                if (!onlineSearchState.error.isNullOrBlank()) {
-                    item { ErrorBanner(onlineSearchState.error) }
-                }
-
                 val results = onlineSearchState.results
-                if (results != null && spotifyLinkPreviewState is SpotifyPreviewState.Idle) {
-                    item {
-                        CategoryFilterChips(
-                            selected = spotifyCategory,
-                            onSelect = { spotifyCategory = it }
+                val linkIdle = spotifyLinkPreviewState is SpotifyPreviewState.Idle
+                val songsError = onlineSearchState.error
+                when {
+                    onlineSearchState.isSearching -> item(key = "songs_loading") { ResultSkeleton() }
+                    !songsError.isNullOrBlank() -> item(key = "songs_error") { ErrorBanner(songsError) }
+                    results != null && linkIdle -> {
+                        item(key = "songs_chips") {
+                            CategoryFilterChips(selected = songsCategory, onSelect = { songsCategory = it })
+                        }
+                        onlineResultsItems(
+                            scopeKey = "sp",
+                            results = results,
+                            category = songsCategory,
+                            downloadedTracks = downloadedTracks,
+                            downloadedBySpotifyId = downloadedBySpotifyId,
+                            activeDownloadIds = activeDownloadIds,
+                            onPlayTrack = onPlayTrack,
+                            onPreviewOnlineTrack = onPreviewOnlineTrack,
+                            onDownloadOnlineTrack = onDownloadOnlineTrack,
+                            onOpenOnlineCollection = onOpenOnlineCollection
                         )
                     }
-                    onlineResultsItems(
-                        scopeKey = "sp",
-                        results = results,
-                        category = spotifyCategory,
-                        downloadedTracks = downloadedTracks,
-                        downloadedBySpotifyId = downloadedBySpotifyId,
-                        activeDownloadIds = activeDownloadIds,
-                        onPlayTrack = onPlayTrack,
-                        onPreviewOnlineTrack = onPreviewOnlineTrack,
-                        onDownloadOnlineTrack = onDownloadOnlineTrack,
-                        onOpenOnlineCollection = onOpenOnlineCollection
-                    )
+                }
+
+                if (results == null && linkIdle && !onlineSearchState.isSearching) {
+                    item(key = "songs_liked_import") {
+                        LikedSongsImportRow(
+                            onSignIn = onOpenLikedSongsWeb,
+                            onUploadFile = onPickLikedSongsFile
+                        )
+                    }
                 }
             }
 
             SearchEngineMode.YOUTUBE -> {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                Brush.verticalGradient(listOf(PurpleDeep.copy(alpha = 0.5f), ObsidianSurface))
-                            )
-                            .border(1.dp, PurplePrimary.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                            .padding(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.PlayCircle, null, tint = PurpleGlow)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "YouTube Search & Link Extractor",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = { onSearchEngineModeChange(SearchEngineMode.SPOTIFY) }) {
-                                Text("Spotify", color = PurpleSoft, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                        Text(
-                            text = "Search any song/playlist OR directly paste a YouTube song or playlist link. Tap a result to watch preview, then download.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PurpleBadgeText.copy(alpha = 0.85f)
-                        )
-                        Spacer(Modifier.height(10.dp))
-
-                        OutlinedTextField(
-                            value = youtubeUrlInput,
-                            onValueChange = onYouTubeQueryChange,
-                            placeholder = { Text("Search YouTube or paste song / playlist URL...", color = TextSecondary) },
-                            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = PurpleSoft) },
-                            trailingIcon = {
-                                if (youtubeUrlInput.isNotBlank()) {
-                                    IconButton(onClick = onClearYouTubeSearch) {
-                                        Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = TextSecondary)
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { onSubmitYouTubeSearchOrLink(youtubeUrlInput) }),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = PurpleGlow,
-                                unfocusedBorderColor = ObsidianBorder,
-                                focusedContainerColor = ObsidianBg.copy(alpha = 0.7f),
-                                unfocusedContainerColor = ObsidianBg.copy(alpha = 0.7f),
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            )
-                        )
-
-                        Spacer(Modifier.height(10.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = { onSubmitYouTubeSearchOrLink(youtubeUrlInput) },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
-                            ) {
-                                Icon(Icons.Rounded.Search, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Search", color = TextPrimary, fontWeight = FontWeight.Bold)
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    val clip = clipboard.getText()?.text.orEmpty()
-                                    if (clip.isNotBlank()) {
-                                        onYouTubeQueryChange(clip)
-                                        onSubmitYouTubeSearchOrLink(clip)
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, PurpleSoft.copy(alpha = 0.6f))
-                            ) {
-                                Icon(Icons.Rounded.ContentPaste, null, tint = PurpleSoft, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Paste Link", color = PurpleBadgeText)
-                            }
-                        }
-                    }
-                }
-
-                // Inline Extracted YouTube Song Preview Card (when a song URL is pasted)
-                item {
+                item(key = "yt_link_preview") {
                     when (youtubeExtractState) {
                         YouTubeExtractUiState.Idle -> Unit
-                        YouTubeExtractUiState.Loading -> LoadingRow("Extracting YouTube song & thumbnail...")
+                        YouTubeExtractUiState.Loading -> LoadingRow("Loading song…")
                         is YouTubeExtractUiState.Error -> ErrorBanner(youtubeExtractState.message)
-                        is YouTubeExtractUiState.SongReady -> {
-                            val song = youtubeExtractState.song
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(ObsidianSurfaceElevated)
-                                    .border(1.dp, PurplePrimary.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                                    .padding(14.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    ArtworkImage(
-                                        uri = song.thumbnailUrl,
-                                        contentDescription = song.title,
-                                        modifier = Modifier.size(72.dp),
-                                        cornerRadius = 10.dp
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = song.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${song.artist} • ${formatTimeMs(song.durationMs)}",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                        Text(
-                                            text = song.formatSummary,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = PurpleSoft
-                                        )
-                                    }
-                                }
-
-                                Spacer(Modifier.height(12.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { onPreviewYouTubeSong(song) },
-                                        modifier = Modifier.weight(1f),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, PurpleGlow.copy(alpha = 0.7f))
-                                    ) {
-                                        Icon(Icons.Rounded.PlayArrow, null, tint = PurpleGlow)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Preview", color = TextPrimary, fontWeight = FontWeight.Bold)
-                                    }
-                                    Button(
-                                        onClick = { onDownloadYouTubeSong(song) },
-                                        modifier = Modifier.weight(1f),
-                                        colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
-                                    ) {
-                                        Icon(Icons.Rounded.Download, null, tint = TextPrimary)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Download", color = TextPrimary, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-
-                                if (!song.playlistUrl.isNullOrBlank()) {
-                                    Spacer(Modifier.height(8.dp))
-                                    OutlinedButton(
-                                        onClick = { onLoadYouTubePlaylist(song.playlistUrl) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, PurpleSoft.copy(alpha = 0.6f))
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null, tint = PurpleSoft)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Load & Download Full Playlist", color = PurpleBadgeText)
-                                    }
-                                }
-                            }
-                        }
+                        is YouTubeExtractUiState.SongReady -> ExtractedSongCard(
+                            song = youtubeExtractState.song,
+                            onPreview = onPreviewYouTubeSong,
+                            onDownload = onDownloadYouTubeSong,
+                            onLoadPlaylist = onLoadYouTubePlaylist,
+                            modifier = Modifier.padding(16.dp)
+                        )
                     }
-                }
-
-                // Keyword YouTube Search Results
-                if (youtubeSearchState.isSearching) {
-                    item { LoadingRow("Searching YouTube songs & playlists...") }
-                }
-                if (!youtubeSearchState.error.isNullOrBlank()) {
-                    item { ErrorBanner(youtubeSearchState.error) }
                 }
 
                 val ytResults = youtubeSearchState.results
-                if (ytResults != null) {
-                    item {
-                        CategoryFilterChips(
-                            selected = youtubeCategory,
-                            onSelect = { youtubeCategory = it }
+                val ytError = youtubeSearchState.error
+                when {
+                    youtubeSearchState.isSearching -> item(key = "yt_loading") { ResultSkeleton() }
+                    !ytError.isNullOrBlank() -> item(key = "yt_error") { ErrorBanner(ytError) }
+                    ytResults != null -> {
+                        item(key = "yt_chips") {
+                            CategoryFilterChips(selected = videosCategory, onSelect = { videosCategory = it })
+                        }
+                        onlineResultsItems(
+                            scopeKey = "yt",
+                            results = ytResults,
+                            category = videosCategory,
+                            downloadedTracks = downloadedTracks,
+                            downloadedBySpotifyId = downloadedBySpotifyId,
+                            activeDownloadIds = activeDownloadIds,
+                            onPlayTrack = onPlayTrack,
+                            onPreviewOnlineTrack = onPreviewOnlineTrack,
+                            onDownloadOnlineTrack = onDownloadOnlineTrack,
+                            onOpenOnlineCollection = onOpenOnlineCollection
                         )
                     }
-                    onlineResultsItems(
-                        scopeKey = "yt",
-                        results = ytResults,
-                        category = youtubeCategory,
-                        downloadedTracks = downloadedTracks,
-                        downloadedBySpotifyId = downloadedBySpotifyId,
-                        activeDownloadIds = activeDownloadIds,
-                        onPlayTrack = onPlayTrack,
-                        onPreviewOnlineTrack = onPreviewOnlineTrack,
-                        onDownloadOnlineTrack = onDownloadOnlineTrack,
-                        onOpenOnlineCollection = onOpenOnlineCollection
-                    )
+                    youtubeExtractState is YouTubeExtractUiState.Idle -> item(key = "yt_empty") {
+                        SearchEmptyHint(
+                            title = "Find the version you love",
+                            body = "Add words like live, slowed or cover to your search, or paste a video link."
+                        )
+                    }
                 }
             }
 
             SearchEngineMode.LOCAL -> {
-                item {
-                    OutlinedTextField(
-                        value = localSearchQuery,
-                        onValueChange = onLocalSearchQueryChange,
-                        placeholder = { Text("Songs, artists, or albums on device...", color = TextSecondary) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = PurpleSoft) },
-                        trailingIcon = {
-                            if (localSearchQuery.isNotBlank()) {
-                                IconButton(onClick = { onLocalSearchQueryChange("") }) {
-                                    Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = TextSecondary)
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PurplePrimary,
-                            unfocusedBorderColor = ObsidianBorder,
-                            focusedContainerColor = ObsidianSurface,
-                            unfocusedContainerColor = ObsidianSurface,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
-                        )
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                if (localSearchQuery.isNotBlank() && localSearchResults.isEmpty()) {
-                    item {
-                        Text(
-                            text = "No local or downloaded songs matched \"$localSearchQuery\".",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(16.dp)
+                when {
+                    localSearchQuery.isBlank() -> item(key = "local_empty") {
+                        SearchEmptyHint(
+                            title = "Search your library",
+                            body = "Type a song, artist or album. Results appear as you type."
                         )
                     }
-                } else {
-                    items(localSearchResults, key = { "sr_${it.trackId}" }) { track ->
+                    localSearchResults.isEmpty() -> item(key = "local_none") {
+                        SearchEmptyHint(
+                            title = "No matches on this phone",
+                            body = "Nothing here matches \"$localSearchQuery\". Switch to Songs to find it online."
+                        )
+                    }
+                    else -> items(localSearchResults, key = { "sr_${it.trackId}" }) { track ->
                         TrackRow(
                             track = track,
                             isPlaying = track.trackId == currentPlayingTrackId,
@@ -672,6 +386,278 @@ fun SearchImportScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchModeSelector(
+    selected: SearchEngineMode,
+    onSelect: (SearchEngineMode) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(ObsidianSurface)
+            .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SearchEngineMode.entries.forEach { mode ->
+            val active = mode == selected
+            val container by animateColorAsState(
+                targetValue = if (active) PurplePrimary else ObsidianSurface,
+                animationSpec = tween(durationMillis = 220),
+                label = "modeContainer"
+            )
+            val content by animateColorAsState(
+                targetValue = if (active) TextPrimary else TextSecondary,
+                animationSpec = tween(durationMillis = 220),
+                label = "modeContent"
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(container)
+                    .selectable(
+                        selected = active,
+                        onClick = { onSelect(mode) },
+                        role = Role.Tab
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = mode.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = content,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnifiedSearchField(
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onClear: () -> Unit,
+    onPaste: (() -> Unit)?
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(placeholder, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PurpleSoft) },
+        trailingIcon = {
+            when {
+                value.isNotBlank() -> IconButton(onClick = onClear) {
+                    Icon(Icons.Rounded.Clear, contentDescription = "Clear search", tint = TextSecondary)
+                }
+                onPaste != null -> IconButton(onClick = onPaste) {
+                    Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste link", tint = PurpleSoft)
+                }
+            }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+        modifier = Modifier.fillMaxWidth(),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = PurpleGlow,
+            unfocusedBorderColor = ObsidianBorder,
+            focusedContainerColor = ObsidianSurface,
+            unfocusedContainerColor = ObsidianSurface,
+            focusedTextColor = TextPrimary,
+            unfocusedTextColor = TextPrimary,
+            cursorColor = PurpleGlow
+        )
+    )
+}
+
+@Composable
+private fun LikedSongsImportRow(
+    onSignIn: () -> Unit,
+    onUploadFile: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(ObsidianSurface)
+            .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+            .clickable(onClick = onSignIn)
+            .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(PurpleDeep),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = PurpleGlow, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Import Spotify liked songs", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Sign in, or upload a JSON / CSV export",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        }
+        TextButton(onClick = onSignIn) {
+            Text("Sign in", color = PurpleGlow, fontWeight = FontWeight.Bold)
+        }
+        IconButton(onClick = onUploadFile) {
+            Icon(Icons.Rounded.UploadFile, contentDescription = "Upload liked songs export file", tint = PurpleSoft)
+        }
+    }
+}
+
+@Composable
+private fun SearchEmptyHint(title: String, body: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            Icons.Rounded.Search,
+            contentDescription = null,
+            tint = PurpleSoft.copy(alpha = 0.7f),
+            modifier = Modifier.size(36.dp)
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, color = TextPrimary, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(4.dp))
+        Text(body, style = MaterialTheme.typography.bodySmall, color = TextSecondary, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun ResultSkeleton(rows: Int = 6) {
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.8f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 800), RepeatMode.Reverse),
+        label = "skeletonAlpha"
+    )
+    Column(modifier = Modifier.padding(top = 12.dp)) {
+        repeat(rows) { i ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(ObsidianSurfaceElevated.copy(alpha = alpha))
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(if (i % 2 == 0) 0.7f else 0.55f)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(ObsidianSurfaceElevated.copy(alpha = alpha))
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.4f)
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(ObsidianSurfaceElevated.copy(alpha = alpha * 0.8f))
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtractedSongCard(
+    song: YouTubeExtractResult.SingleSong,
+    onPreview: (YouTubeExtractResult.SingleSong) -> Unit,
+    onDownload: (YouTubeExtractResult.SingleSong) -> Unit,
+    onLoadPlaylist: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(ObsidianSurfaceElevated)
+            .border(1.dp, PurplePrimary.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+            .padding(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ArtworkImage(
+                uri = song.thumbnailUrl,
+                contentDescription = song.title,
+                modifier = Modifier.size(72.dp),
+                cornerRadius = 10.dp
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${song.artist} • ${formatTimeMs(song.durationMs)}", style = MaterialTheme.typography.bodySmall)
+                Text(song.formatSummary, style = MaterialTheme.typography.bodySmall, color = PurpleSoft)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { onPreview(song) },
+                modifier = Modifier.weight(1f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, PurpleGlow.copy(alpha = 0.7f))
+            ) {
+                Icon(Icons.Rounded.PlayArrow, null, tint = PurpleGlow)
+                Spacer(Modifier.width(4.dp))
+                Text("Preview", color = TextPrimary, fontWeight = FontWeight.Bold)
+            }
+            Button(
+                onClick = { onDownload(song) },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+            ) {
+                Icon(Icons.Rounded.Download, null, tint = TextPrimary)
+                Spacer(Modifier.width(4.dp))
+                Text("Download", color = TextPrimary, fontWeight = FontWeight.Bold)
+            }
+        }
+        val playlistUrl = song.playlistUrl
+        if (!playlistUrl.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { onLoadPlaylist(playlistUrl) },
+                modifier = Modifier.fillMaxWidth(),
+                border = androidx.compose.foundation.BorderStroke(1.dp, PurpleSoft.copy(alpha = 0.6f))
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null, tint = PurpleSoft)
+                Spacer(Modifier.width(6.dp))
+                Text("Download the whole playlist", color = PurpleBadgeText)
             }
         }
     }
@@ -692,11 +678,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.onlineResultsItems(
     if (category in listOf(OnlineCategory.ALL, OnlineCategory.SONGS) && results.tracks.isNotEmpty()) {
         item {
             Text(
-                text = when {
-                    scopeKey == "yt" -> "YouTube Songs (Tap to Preview)"
-                    results.source == OnlineSearchSource.SPOTIFY_API -> "Spotify Songs"
-                    else -> "Songs (Tap to Preview)"
-                },
+                text = if (scopeKey == "yt") "Videos" else "Songs",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
@@ -717,7 +699,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.onlineResultsItems(
                                 id = item.id,
                                 title = item.title,
                                 artist = item.subtitle,
-                                album = if (item.isSpotifyNative) "Spotify Preview" else "YouTube Preview",
+                                album = "Preview",
                                 coverUrl = item.coverUrl,
                                 durationMs = item.durationMs,
                                 sourceUrl = item.sourceUrl
@@ -733,7 +715,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.onlineResultsItems(
     if (category in listOf(OnlineCategory.ALL, OnlineCategory.PLAYLISTS) && results.playlists.isNotEmpty()) {
         item {
             Text(
-                text = if (results.source == OnlineSearchSource.SPOTIFY_API) "Spotify Playlists" else "Playlists",
+                text = "Playlists",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
@@ -792,7 +774,7 @@ private fun SpotifyLinkPreviewBlock(
 ) {
     when (previewState) {
         SpotifyPreviewState.Idle -> Unit
-        SpotifyPreviewState.Loading -> LoadingRow("Extracting Spotify tracklist & artwork...")
+        SpotifyPreviewState.Loading -> LoadingRow("Loading tracklist…")
         is SpotifyPreviewState.Error -> ErrorBanner(previewState.message)
         is SpotifyPreviewState.Ready -> {
             val meta = previewState.metadata
@@ -861,7 +843,7 @@ private fun SpotifyLinkPreviewBlock(
                 ) {
                     Icon(Icons.Rounded.Download, null, tint = TextPrimary)
                     Spacer(Modifier.width(8.dp))
-                    Text("Import & Download (${meta.tracks.size})", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text("Download all ${meta.tracks.size} songs", color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -983,15 +965,10 @@ private fun OnlineCollectionRow(
             Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(item.subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(
-            text = if (item.isSpotifyNative) "SPOTIFY" else "PLAYLIST",
-            style = MaterialTheme.typography.bodySmall,
-            color = PurpleBadgeText,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(PurpleDeep)
-                .padding(horizontal = 8.dp, vertical = 4.dp)
+        Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = TextSecondary
         )
     }
 }
@@ -1024,11 +1001,11 @@ fun YouTubeExtractorBottomSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.PlayCircle, null, tint = PurpleGlow)
                 Spacer(Modifier.width(8.dp))
-                Text("YouTube Song & Playlist Extractor", style = MaterialTheme.typography.titleLarge)
+                Text("Download from a link", style = MaterialTheme.typography.titleLarge)
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "Paste any YouTube / YouTube Music song or playlist URL. Audiofy extracts only the song audio + thumbnail (or loads the full playlist).",
+                "Paste a song, video or playlist link. Audiofy saves the audio with its artwork, or loads the whole playlist.",
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(12.dp))
@@ -1036,7 +1013,7 @@ fun YouTubeExtractorBottomSheet(
             OutlinedTextField(
                 value = urlInput,
                 onValueChange = onUrlChange,
-                placeholder = { Text("https://youtu.be/... or youtube.com/playlist?list=...", color = TextSecondary) },
+                placeholder = { Text("https://…", color = TextSecondary) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 trailingIcon = {
@@ -1083,7 +1060,7 @@ fun YouTubeExtractorBottomSheet(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
                 ) {
-                    Text("Extract Song", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text("Load song", color = TextPrimary, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -1091,7 +1068,7 @@ fun YouTubeExtractorBottomSheet(
 
             when (extractState) {
                 YouTubeExtractUiState.Idle -> Unit
-                YouTubeExtractUiState.Loading -> LoadingRow("Extracting song audio & thumbnail...")
+                YouTubeExtractUiState.Loading -> LoadingRow("Loading song…")
                 is YouTubeExtractUiState.Error -> ErrorBanner(extractState.message)
                 is YouTubeExtractUiState.SongReady -> {
                     val song = extractState.song
@@ -1165,7 +1142,7 @@ fun YouTubeExtractorBottomSheet(
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null, tint = PurpleSoft)
                                 Spacer(Modifier.width(6.dp))
-                                Text("Load & Download Full Playlist", color = PurpleBadgeText)
+                                Text("Download the whole playlist", color = PurpleBadgeText)
                             }
                         }
                     }

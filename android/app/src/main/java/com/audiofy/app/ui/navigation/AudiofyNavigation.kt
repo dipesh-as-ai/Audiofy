@@ -18,6 +18,7 @@ enum class BottomTab(val label: String, val rootRoute: String) {
     HOME("Home", NavRoutes.HOME_ROOT),
     EXPLORE("Explore", NavRoutes.EXPLORE_ROOT),
     SEARCH("Search", NavRoutes.SEARCH_ROOT),
+    PLAYLISTS("Playlists", NavRoutes.PLAYLISTS_ROOT),
     LIBRARY("Library", NavRoutes.LIBRARY_ROOT)
 }
 
@@ -25,6 +26,7 @@ object NavRoutes {
     const val HOME_ROOT = "home_root"
     const val EXPLORE_ROOT = "explore_root"
     const val SEARCH_ROOT = "search_root"
+    const val PLAYLISTS_ROOT = "playlists_root"
     const val LIBRARY_ROOT = "library_root"
 
     const val PLAYLIST_DETAIL = "playlist/{playlistId}"

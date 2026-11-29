@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -78,6 +79,7 @@ import com.audiofy.app.ui.screens.SearchImportScreen
 import com.audiofy.app.ui.screens.SettingsScreen
 import com.audiofy.app.ui.screens.SpotifyWebExplorerOverlay
 import com.audiofy.app.ui.screens.YouTubeExtractorBottomSheet
+import com.audiofy.app.ui.screens.PlaylistsScreen
 import com.audiofy.app.ui.theme.AudiofyTheme
 import com.audiofy.app.ui.theme.ObsidianBg
 import com.audiofy.app.ui.theme.ObsidianSurface
@@ -336,6 +338,7 @@ fun AudiofyRoot(
                                 BottomTab.HOME -> Icons.Rounded.Home
                                 BottomTab.EXPLORE -> Icons.Rounded.Explore
                                 BottomTab.SEARCH -> Icons.Rounded.Search
+                                BottomTab.PLAYLISTS -> Icons.AutoMirrored.Rounded.QueueMusic
                                 BottomTab.LIBRARY -> Icons.Rounded.LibraryMusic
                             }
                             NavigationBarItem(
@@ -417,7 +420,6 @@ fun AudiofyRoot(
                                 youtubeSearchState = youtubeSearchState,
                                 youtubeUrlInput = youtubeUrlInput,
                                 youtubeExtractState = youtubeExtractState,
-                                hasSpotifyApiKeys = scannerSettings.hasSpotifyApiCredentials,
                                 onOnlineQueryChange = viewModel::updateOnlineQuery,
                                 onPerformOnlineSearch = viewModel::performOnlineSearch,
                                 onOpenLikedSongsWeb = viewModel::openLikedSongsWebImporter,
@@ -433,7 +435,7 @@ fun AudiofyRoot(
                                             id = song.trackId,
                                             title = song.title,
                                             artist = song.artist,
-                                            album = "YouTube Preview",
+                                            album = "Preview",
                                             coverUrl = song.thumbnailUrl,
                                             durationMs = song.durationMs,
                                             sourceUrl = song.watchUrl
@@ -481,6 +483,13 @@ fun AudiofyRoot(
                                 onPlayNext = viewModel::playNext,
                                 onAddToQueue = viewModel::addToQueue,
                                 onAddToPlaylist = { trackForPlaylistDialog = it }
+                            )
+
+                            BottomTab.PLAYLISTS -> PlaylistsScreen(
+                                playlists = allPlaylists,
+                                onCreatePlaylist = { showCreatePlaylistDialog = true },
+                                onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) },
+                                onPlayPlaylist = viewModel::playPlaylist
                             )
 
                             BottomTab.LIBRARY -> LibraryScreen(
@@ -589,7 +598,6 @@ fun AudiofyRoot(
                             onMinDurationChange = viewModel::setMinDurationSeconds,
                             onExcludeVoiceChange = viewModel::setExcludeVoiceClips,
                             onConcurrencyChange = viewModel::setMaxConcurrentDownloads,
-                            onSaveSpotifyCredentials = viewModel::setSpotifyCredentials,
                             onRescanNow = viewModel::rescanStorage,
                             onBack = { navState.popCurrentScreen() }
                         )
@@ -676,7 +684,7 @@ fun AudiofyRoot(
                     id = song.trackId,
                     title = song.title,
                     artist = song.artist,
-                    album = "YouTube Preview",
+                    album = "Preview",
                     coverUrl = song.thumbnailUrl,
                     durationMs = song.durationMs,
                     sourceUrl = song.watchUrl
