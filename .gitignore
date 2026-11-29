@@ -20,3 +20,9 @@ Scrapper/songs/
 # OS / Editor
 .DS_Store
 Thumbs.db
+
+# Release signing secrets (never commit)
+android/keystore.properties
+
+# Local browser-automation screenshots
+.playwright-mcp/
