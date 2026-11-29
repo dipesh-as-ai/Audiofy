@@ -1,6 +1,8 @@
-# Audiofy
+# Audiofy: free offline music app for Android
 
 **Every song. Offline. In seconds.**
+
+This is the official GitHub repository of **Audiofy**, with every release, the latest APK and the project's issues and discussions. Website: [dipesh-as-ai.github.io/Audiofy](https://dipesh-as-ai.github.io/Audiofy/).
 
 Search any song or paste any playlist link. Audiofy downloads every track to your Android phone, with titles, artists and cover art, so your music plays anywhere: subway, flight, dead zone.
 

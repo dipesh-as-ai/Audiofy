@@ -183,3 +183,8 @@ main > section { padding-block: clamp(64px, 10vw, 120px) 0; }
 
 @media (max-width: 860px) { .phone { transform: rotate(-1.5deg); width: min(300px, 76vw); margin-top: 8px; } }
 body { overflow-x: clip; }
+
+/* Audiofy on GitHub */
+.gh-links { list-style: none; padding: 0; margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.gh-links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border: 1.5px solid var(--line); border-radius: 999px; text-decoration: none; font-weight: 600; }
+.gh-links a:hover { border-color: var(--ink); color: var(--ink); }

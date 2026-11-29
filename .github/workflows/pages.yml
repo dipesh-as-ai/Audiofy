@@ -3,7 +3,10 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", ".github/workflows/pages.yml", "scripts/stamp_site_version.py"]
+  # Redeploy whenever a new version is published so the site names it in its HTML
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -24,6 +27,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Stamp latest release version into the HTML
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/stamp_site_version.py site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
