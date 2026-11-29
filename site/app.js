@@ -1,7 +1,7 @@
 // Audiofy website: latest-release info, analytics events and small UI touches.
 (() => {
   // Google Analytics 4 measurement id (website only; the app has no analytics). Empty = off.
-  const GA_ID = "";
+  const GA_ID = "G-MZT8M6C4MF";
   // Public Google Form for no-account reviews. Empty = fall back to GitHub Discussions.
   const FEEDBACK_FORM_URL = "";
   const REPO = "dipesh-as-ai/Audiofy";
