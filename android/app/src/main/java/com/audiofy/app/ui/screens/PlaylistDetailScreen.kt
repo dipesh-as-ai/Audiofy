@@ -464,6 +464,27 @@ private fun CollectionDetailScaffold(
             itemsIndexed(ordered, key = { _, t -> t.trackId }) { _, track ->
                 val isSelected = track.trackId in selectedTrackIds
                 val isDragging = track.trackId == draggingId
+                // In playlists, holding anywhere on a song picks it up for drag-to-reorder
+                val reorderable = onReorder != null && ordered.size > 1
+                val dragGesture = if (reorderable) {
+                    Modifier.pointerInput(track.trackId) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                draggingId = track.trackId
+                                dragOffset = 0f
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                onDragMoved(amount.y)
+                            },
+                            onDragEnd = { onDragFinished() },
+                            onDragCancel = { onDragFinished() }
+                        )
+                    }
+                } else {
+                    Modifier
+                }
                 val rowModifier = if (isDragging) {
                     Modifier
                         .zIndex(1f)
@@ -477,13 +498,15 @@ private fun CollectionDetailScaffold(
                 } else {
                     Modifier.animateItemPlacement()
                 }
-                Box(rowModifier) {
+                Box(rowModifier.then(dragGesture)) {
                     TrackRow(
                         track = track,
                         isPlaying = track.trackId == currentPlayingTrackId,
                         selectionMode = selectionMode,
                         isSelected = isSelected,
                         onClick = {
+                            // Releasing a held (dragged) row must not also start playback
+                            if (draggingId != null) return@TrackRow
                             if (selectionMode) {
                                 selectedTrackIds = if (isSelected) {
                                     selectedTrackIds - track.trackId
@@ -494,38 +517,25 @@ private fun CollectionDetailScaffold(
                                 onPlayTrack(tracks.indexOfFirst { it.trackId == track.trackId }.coerceAtLeast(0))
                             }
                         },
-                        onLongClick = {
-                            selectedTrackIds = selectedTrackIds + track.trackId
+                        onLongClick = if (onReorder != null) {
+                            null // hold = drag in playlists; removing is in the ⋮ menu
+                        } else {
+                            { selectedTrackIds = selectedTrackIds + track.trackId }
                         },
                         onPlayNext = { onPlayNext(track) },
                         onAddToQueue = { onAddToQueue(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
                         onRemoveFromPlaylist = onRemoveFromPlaylist?.let { fn -> { fn(track.trackId) } },
                         onShare = { onShareTrack(track) },
-                        dragHandle = if (onReorder != null && ordered.size > 1) {
+                        dragHandle = if (reorderable) {
                             {
                                 Icon(
                                     Icons.Rounded.DragHandle,
-                                    contentDescription = "Drag to reorder",
+                                    contentDescription = "Hold and drag to reorder",
                                     tint = if (isDragging) PurpleGlow else TextSecondary,
                                     modifier = Modifier
                                         .size(44.dp)
                                         .padding(10.dp)
-                                        .pointerInput(track.trackId) {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = {
-                                                    draggingId = track.trackId
-                                                    dragOffset = 0f
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                },
-                                                onDrag = { change, amount ->
-                                                    change.consume()
-                                                    onDragMoved(amount.y)
-                                                },
-                                                onDragEnd = { onDragFinished() },
-                                                onDragCancel = { onDragFinished() }
-                                            )
-                                        }
                                 )
                             }
                         } else {

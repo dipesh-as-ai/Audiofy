@@ -280,7 +280,8 @@ fun TrackRow(
                     }
                     if (onRemoveFromPlaylist != null) {
                         DropdownMenuItem(
-                            text = { Text("Remove from Playlist", color = TextPrimary) },
+                            text = { Text("Delete from playlist", color = TextPrimary) },
+                            leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = PurpleSoft) },
                             onClick = {
                                 menuExpanded = false
                                 onRemoveFromPlaylist()
