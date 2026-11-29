@@ -49,6 +49,36 @@ object TrackTextHeuristics {
         return splitArtistTitle(title) ?: ("" to cleanTitle(title))
     }
 
+    private val VERSION_BRACKETS = Regex(
+        """\s*[\[(][^\])]*?(?:remix|edit|version|extended|cover|mix|bootleg|flip)[^\])]*[\])]""",
+        RegexOption.IGNORE_CASE
+    )
+    private val TRAILING_SPEED = Regex(
+        """\s+(?:[-–—|]\s+)?(?:slowed|sped[\s-]?up|reverb|nightcore|8d|bass[\s-]?boost)\b.*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Aggressive cleaning for lookups only (lyrics, artwork): also drops "(Imanbek Remix)",
+     * "(Edit by me)" and a trailing "Slowed + Reverb". Displayed titles keep these.
+     */
+    fun searchTitle(raw: String): String {
+        var t = cleanTitle(raw)
+        repeat(2) { t = t.replace(VERSION_BRACKETS, "") }
+        t = t.replace(TRAILING_SPEED, "")
+        return t.replace(Regex("""\s+"""), " ").trim().ifBlank { cleanTitle(raw) }
+    }
+
+    /**
+     * (artist, title) pairs to try when looking a song up, best guess first. A title written as
+     * "Artist - Song" beats the artist field, which for videos is often just the uploader.
+     */
+    fun lookupCandidates(artist: String?, title: String): List<Pair<String, String>> = buildList {
+        splitArtistTitle(title)?.let { (a, t) -> add(a to searchTitle(t)) }
+        if (artist != null && !isUnknownArtist(artist)) add(artist.trim() to searchTitle(title))
+        add("" to searchTitle(splitArtistTitle(title)?.second ?: title))
+    }.distinct()
+
     /** Files Audiofy downloaded live under Music/Audiofy (or Download/Audiofy for MP4 fallbacks). */
     fun isAudiofyPath(path: String): Boolean {
         val p = path.lowercase().replace('\\', '/')

@@ -59,7 +59,7 @@ class ArtworkRepairer @Inject constructor(
     }
 
     private suspend fun repairOne(track: TrackEntity) {
-        val (artist, title) = TrackTextHeuristics.resolveArtistTitle(track.artist, track.title)
+        val (artist, title) = TrackTextHeuristics.lookupCandidates(track.artist, track.title).first()
         val query = listOf(artist, title).filter { it.isNotBlank() }.joinToString(" ")
         if (query.isBlank()) return
 

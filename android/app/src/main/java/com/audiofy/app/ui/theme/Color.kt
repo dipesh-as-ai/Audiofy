@@ -35,7 +35,7 @@ data class AudiofyPalette(
 
 object AudiofyPalettes {
     val PurpleNight = AudiofyPalette(
-        id = "purple_night", displayName = "Purple Night", isLight = false,
+        id = "purple_night", displayName = "Purple", isLight = false,
         bg = Color(0xFF09090B), surface = Color(0xFF121217), surfaceElevated = Color(0xFF1C1B24),
         border = Color(0xFF272732),
         accent = Color(0xFF7C3AED), accentGlow = Color(0xFFA855F7), accentSoft = Color(0xFFC084FC),

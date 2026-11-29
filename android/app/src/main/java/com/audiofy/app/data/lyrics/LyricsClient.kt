@@ -42,7 +42,9 @@ data class LyricsPayload(
     val syncedLines: List<LrcLine> = emptyList(),
     val plainLines: List<String> = emptyList(),
     val source: String = "",
-    val fetchedAt: Long = 0L
+    val fetchedAt: Long = 0L,
+    /** Matching logic version; misses from older logic are retried. */
+    val algo: Int = 0
 ) {
     val isSynced: Boolean get() = syncedLines.isNotEmpty()
     val isEmpty: Boolean get() = syncedLines.isEmpty() && plainLines.isEmpty()
@@ -72,20 +74,32 @@ class LyricsClient @Inject constructor(
         val cacheFile = getCacheFile(trackKey.ifBlank { "${artist}_$title" })
         if (cacheFile.exists()) {
             runCatching { json.decodeFromString<LyricsPayload>(cacheFile.readText()) }.getOrNull()?.let { cached ->
-                val freshMiss = cached.isEmpty && System.currentTimeMillis() - cached.fetchedAt < MISS_TTL_MS
+                val freshMiss = cached.isEmpty && cached.algo >= ALGO_VERSION &&
+                    System.currentTimeMillis() - cached.fetchedAt < MISS_TTL_MS
                 if (!cached.isEmpty || freshMiss) return@withContext cached
             }
         }
 
-        val (cleanArtist, cleanTitle) = TrackTextHeuristics.resolveArtistTitle(artist, title)
-        val primaryArtist = cleanArtist.split(",", "&", " feat.", " ft.", " x ").first().trim()
+        val candidates = TrackTextHeuristics.lookupCandidates(artist, title).map { (a, t) ->
+            a.split(",", "&", " feat.", " ft.", " x ").first().trim() to t
+        }.distinct()
 
-        val lrc = queryLrcLib(cleanTitle, primaryArtist, durationMs)
+        // Try each (artist, title) guess until LRCLIB has synced lyrics; keep the first plain hit
+        var lrc: LyricsPayload? = null
+        for ((a, t) in candidates.take(3)) {
+            val hit = queryLrcLib(t, a, durationMs) ?: continue
+            if (hit.isSynced) {
+                lrc = hit
+                break
+            }
+            if (lrc == null) lrc = hit
+        }
+        val (bestArtist, bestTitle) = candidates.first()
         val resolved = if (lrc != null && lrc.isSynced) {
             lrc
         } else {
             val videoId = videoIdHint
-                ?: runCatching { youtubeResolver.findVideoId(primaryArtist, cleanTitle, durationMs) }.getOrNull()
+                ?: runCatching { youtubeResolver.findVideoId(bestArtist, bestTitle, durationMs) }.getOrNull()
             val ytMusic = videoId?.let { runCatching { queryYouTubeMusicLyrics(it) }.getOrNull() }
             val captions = videoId?.let { runCatching { queryCaptions(it) }.getOrNull() }
             // Prefer anything that scrolls in time; otherwise the fullest plain text
@@ -94,7 +108,7 @@ class LyricsClient @Inject constructor(
                 ?: LyricsPayload(trackKey = trackKey)
         }
 
-        val finalPayload = resolved.copy(trackKey = trackKey, fetchedAt = System.currentTimeMillis())
+        val finalPayload = resolved.copy(trackKey = trackKey, fetchedAt = System.currentTimeMillis(), algo = ALGO_VERSION)
         runCatching {
             cacheFile.parentFile?.mkdirs()
             cacheFile.writeText(json.encodeToString(finalPayload))
@@ -206,6 +220,7 @@ class LyricsClient @Inject constructor(
 
     companion object {
         private const val MISS_TTL_MS = 7L * 24 * 60 * 60 * 1000
+        private const val ALGO_VERSION = 2
         private const val YTM_CLIENT_VERSION = "1.20241127.01.00"
         private const val BROWSER_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"

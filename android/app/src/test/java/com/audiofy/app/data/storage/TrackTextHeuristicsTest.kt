@@ -42,4 +42,14 @@ class TrackTextHeuristicsTest {
         assertTrue(TrackTextHeuristics.isAudiofyPath("Download/Audiofy/Mix/b.mp4"))
         assertFalse(TrackTextHeuristics.isAudiofyPath("/storage/emulated/0/Music/Other/c.mp3"))
     }
+
+    @Test
+    fun `lookup strips edits, remixes and speed tags but display split keeps them`() {
+        val raw = "Sickick - Infected (Edit by me) Slowed + Reverb"
+        assertEquals("Sickick" to "Infected", TrackTextHeuristics.lookupCandidates("xenya", raw).first())
+        assertEquals("xenya" to "Sickick - Infected", TrackTextHeuristics.lookupCandidates("xenya", raw)[1])
+        assertEquals("Roses", TrackTextHeuristics.searchTitle("Roses (Imanbek Remix)"))
+        assertEquals("SAINt JHN" to "Roses (Imanbek Remix)", TrackTextHeuristics.splitArtistTitle("SAINt JHN - Roses (Imanbek Remix)"))
+        assertEquals(listOf("NEFFEX" to "Crown", "" to "Crown"), TrackTextHeuristics.lookupCandidates("NEFFEX", "Crown"))
+    }
 }
