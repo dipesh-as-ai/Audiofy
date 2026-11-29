@@ -6,6 +6,7 @@ static HTML (what search engines and no-JS visitors see) always names the curren
 Replaces these placeholders in every *.html / *.xml file under the given folder:
   {{VERSION}}  e.g. 1.2.1          {{SIZE_MB}}  e.g. 4.0
   {{RELEASE_DATE}} e.g. 2026-11-30 {{APK_SHA256}} hex digest from GitHub (or empty)
+  {{BUILD}}    short commit id of this deploy (cache-buster for styles.css / app.js)
 """
 import json
 import os
@@ -46,7 +47,9 @@ def values():
 
 def main():
     root = Path(sys.argv[1] if len(sys.argv) > 1 else "site")
-    vals = values()
+    vals = dict(values())
+    # Cache-buster for CSS/JS so a new deploy is never mixed with a cached old stylesheet
+    vals["BUILD"] = (os.environ.get("GITHUB_SHA") or vals["VERSION"])[:8]
     for page in list(root.rglob("*.html")) + list(root.rglob("*.xml")):
         text = page.read_text(encoding="utf-8")
         new = text
