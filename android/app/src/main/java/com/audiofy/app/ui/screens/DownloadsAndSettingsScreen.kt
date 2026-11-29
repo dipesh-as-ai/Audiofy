@@ -1,6 +1,10 @@
 package com.audiofy.app.ui.screens
 
 import androidx.compose.foundation.background
+import com.audiofy.app.ui.components.AboutRow
+import com.audiofy.app.data.feedback.FeedbackType
+import com.audiofy.app.data.feedback.FeedbackClient
+import com.audiofy.app.BuildConfig
 import com.audiofy.app.ui.theme.AudiofyPalettes
 import com.audiofy.app.ui.theme.AudiofyPalette
 import androidx.compose.ui.text.style.TextAlign
@@ -251,6 +255,9 @@ fun SettingsScreen(
     onRescanNow: () -> Unit,
     selectedThemeId: String,
     onThemeChange: (String) -> Unit,
+    onOpenFeedback: (FeedbackType) -> Unit,
+    onCheckUpdates: () -> Unit,
+    onOpenLink: (String) -> Unit,
     onBack: () -> Unit
 ) {
     LazyColumn(
@@ -436,6 +443,27 @@ fun SettingsScreen(
                         Text("Allow Unrestricted Background Activity", color = OnAccent, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+        }
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianSurface)
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Text("About & feedback", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(4.dp))
+                AboutRow("Rate & review", "Takes 5 seconds and shapes the next update") { onOpenFeedback(FeedbackType.REVIEW) }
+                AboutRow("Report a problem", "Something broken? Tell us and we'll fix it") { onOpenFeedback(FeedbackType.BUG) }
+                AboutRow("Suggest a feature") { onOpenFeedback(FeedbackType.IDEA) }
+                AboutRow("Check for updates", "You have Audiofy ${BuildConfig.VERSION_NAME}") { onCheckUpdates() }
+                AboutRow("Community & announcements", "Ask questions and see what's coming") { onOpenLink(FeedbackClient.DISCUSSIONS_URL) }
+                AboutRow("Website") { onOpenLink(FeedbackClient.WEBSITE_URL) }
+                AboutRow("Privacy", "No trackers. Feedback is sent only when you tap Send.") { onOpenLink(FeedbackClient.PRIVACY_URL) }
             }
         }
     }

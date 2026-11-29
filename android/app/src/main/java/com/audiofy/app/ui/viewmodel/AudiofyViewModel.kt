@@ -13,6 +13,15 @@ import com.audiofy.app.data.importer.SpotifyEmbedClient
 import com.audiofy.app.data.importer.SpotifyExportFileParser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.audiofy.app.data.importer.YouTubeAudioResolver
+import com.audiofy.app.BuildConfig
+import com.audiofy.app.data.feedback.CrashReporter
+import com.audiofy.app.data.feedback.FeedbackClient
+import com.audiofy.app.data.feedback.FeedbackReport
+import com.audiofy.app.data.feedback.FeedbackResult
+import com.audiofy.app.data.feedback.FeedbackType
+import com.audiofy.app.data.feedback.ReviewPromptPolicy
+import com.audiofy.app.data.update.AvailableUpdate
+import com.audiofy.app.data.update.UpdateChecker
 import com.audiofy.app.data.importer.YouTubeExtractResult
 import com.audiofy.app.data.local.AudiofyPreferences
 import com.audiofy.app.data.local.DownloadJobEntity
@@ -125,11 +134,30 @@ class AudiofyViewModel @Inject constructor(
     private val lyricsClient: LyricsClient,
     private val importManager: ImportManager,
     private val playbackController: PlaybackController,
-    private val preferences: AudiofyPreferences
+    private val preferences: AudiofyPreferences,
+    private val feedbackClient: FeedbackClient,
+    private val updateChecker: UpdateChecker
 ) : ViewModel() {
 
     private val _uiMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val uiMessages = _uiMessages.asSharedFlow()
+
+    // ---- Growth: feedback, crash reports, update check, review prompt ----
+    /** Links the UI should open in the browser (fallback feedback page, update download, …). */
+    private val _openUrl = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val openUrl = _openUrl.asSharedFlow()
+
+    private val _availableUpdate = MutableStateFlow<AvailableUpdate?>(null)
+    val availableUpdate: StateFlow<AvailableUpdate?> = _availableUpdate.asStateFlow()
+
+    private val _pendingCrash = MutableStateFlow(CrashReporter.pending(appContext))
+    val pendingCrash: StateFlow<String?> = _pendingCrash.asStateFlow()
+
+    private val _showReviewPrompt = MutableStateFlow(false)
+    val showReviewPrompt: StateFlow<Boolean> = _showReviewPrompt.asStateFlow()
+
+    private val _feedbackSending = MutableStateFlow(false)
+    val feedbackSending: StateFlow<Boolean> = _feedbackSending.asStateFlow()
 
     private val _pendingMediaDeleteRequest = MutableStateFlow<Pair<IntentSender, List<TrackEntity>>?>(null)
     val pendingMediaDeleteRequest: StateFlow<Pair<IntentSender, List<TrackEntity>>?> =
@@ -256,6 +284,8 @@ class AudiofyViewModel @Inject constructor(
                     if (track == null) {
                         _lyricsState.value = LyricsUiState()
                     } else {
+                        preferences.incrementSongsPlayed()
+                        refreshReviewPrompt()
                         _lyricsState.value = LyricsUiState(isLoading = true, payload = null)
                         val key = track.spotifyTrackId?.takeIf { it.isNotBlank() } ?: track.trackId
                         val payload = runCatching {
@@ -293,6 +323,80 @@ class AudiofyViewModel @Inject constructor(
                 it.album.contains(trimmed, ignoreCase = true)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    init {
+        preferences.firstOpenAt // records the first launch date for the review prompt
+        refreshReviewPrompt()
+        if (System.currentTimeMillis() - preferences.lastUpdateCheckAt > UPDATE_CHECK_INTERVAL_MS) {
+            checkForUpdates(manual = false)
+        }
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        viewModelScope.launch {
+            val update = updateChecker.check()
+            preferences.lastUpdateCheckAt = System.currentTimeMillis()
+            when {
+                update == null -> if (manual) _uiMessages.tryEmit("You're on the latest version (${BuildConfig.VERSION_NAME})")
+                manual || update.version != preferences.dismissedUpdateVersion -> _availableUpdate.value = update
+            }
+        }
+    }
+
+    fun downloadUpdate() {
+        _availableUpdate.value?.let { _openUrl.tryEmit(it.downloadUrl) }
+    }
+
+    fun dismissUpdate() {
+        _availableUpdate.value?.let { preferences.dismissedUpdateVersion = it.version }
+        _availableUpdate.value = null
+    }
+
+    fun sendFeedback(report: FeedbackReport, onSent: () -> Unit = {}) {
+        if (_feedbackSending.value) return
+        viewModelScope.launch {
+            _feedbackSending.value = true
+            val result = feedbackClient.send(report.copy(themeId = preferences.themeId.value))
+            _feedbackSending.value = false
+            if (report.type == FeedbackType.REVIEW) {
+                preferences.markReviewed()
+                _showReviewPrompt.value = false
+            }
+            when (result) {
+                FeedbackResult.Sent -> _uiMessages.tryEmit("Thanks! Your feedback was sent.")
+                is FeedbackResult.OpenInBrowser -> _openUrl.tryEmit(result.url)
+            }
+            onSent()
+        }
+    }
+
+    fun sendCrashReport(note: String) {
+        val log = _pendingCrash.value ?: return
+        CrashReporter.clear(appContext)
+        _pendingCrash.value = null
+        sendFeedback(FeedbackReport(type = FeedbackType.CRASH, message = note, crashLog = log))
+    }
+
+    fun discardCrashReport() {
+        CrashReporter.clear(appContext)
+        _pendingCrash.value = null
+    }
+
+    fun dismissReviewPrompt() {
+        preferences.dismissReviewPrompt()
+        _showReviewPrompt.value = false
+    }
+
+    private fun refreshReviewPrompt() {
+        _showReviewPrompt.value = ReviewPromptPolicy.shouldShow(
+            firstOpenAt = preferences.firstOpenAt,
+            now = System.currentTimeMillis(),
+            songsPlayed = preferences.songsPlayed,
+            dismissals = preferences.reviewDismissals,
+            lastDismissedAt = preferences.reviewLastDismissedAt,
+            alreadyReviewed = preferences.hasReviewed
+        )
+    }
 
     fun onStoragePermissionGranted() {
         localMediaScanner.registerMediaObserver()
@@ -993,3 +1097,5 @@ class AudiofyViewModel @Inject constructor(
         SortOrder.DURATION_DESC -> tracks.sortedByDescending { it.durationMs }
     }
 }
+
+private const val UPDATE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000

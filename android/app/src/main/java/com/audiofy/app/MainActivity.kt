@@ -80,6 +80,13 @@ import com.audiofy.app.ui.screens.SettingsScreen
 import com.audiofy.app.ui.screens.SpotifyWebExplorerOverlay
 import com.audiofy.app.ui.screens.YouTubeExtractorBottomSheet
 import com.audiofy.app.ui.screens.PlaylistsScreen
+import com.audiofy.app.ui.components.CrashReportDialog
+import com.audiofy.app.ui.components.FeedbackSheet
+import com.audiofy.app.ui.components.ReviewPromptCard
+import com.audiofy.app.ui.components.UpdateBanner
+import com.audiofy.app.data.feedback.FeedbackClient
+import com.audiofy.app.data.feedback.FeedbackReport
+import com.audiofy.app.data.feedback.FeedbackType
 import com.audiofy.app.ui.theme.AudiofyTheme
 import com.audiofy.app.ui.theme.AudiofyPalette
 import com.audiofy.app.ui.theme.AudiofyPalettes
@@ -242,6 +249,21 @@ fun AudiofyRoot(
         }
     }
 
+    // Growth: feedback sheet, update banner, review prompt, crash report
+    var feedbackRequest by remember { mutableStateOf<Pair<FeedbackType, Int>?>(null) }
+    val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+    val pendingCrash by viewModel.pendingCrash.collectAsStateWithLifecycle()
+    val showReviewPrompt by viewModel.showReviewPrompt.collectAsStateWithLifecycle()
+    val feedbackSending by viewModel.feedbackSending.collectAsStateWithLifecycle()
+    val openLink: (String) -> Unit = { url ->
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+    LaunchedEffect(Unit) {
+        viewModel.openUrl.collect { openLink(it) }
+    }
+
     LaunchedEffect(pendingSharedUrl) {
         if (!pendingSharedUrl.isNullOrBlank()) {
             viewModel.handleIncomingSpotifyShare(pendingSharedUrl)
@@ -323,6 +345,19 @@ fun AudiofyRoot(
                         .background(ObsidianSurface)
                         .navigationBarsPadding()
                 ) {
+                    availableUpdate?.let { update ->
+                        UpdateBanner(
+                            update = update,
+                            onDownload = viewModel::downloadUpdate,
+                            onDismiss = viewModel::dismissUpdate
+                        )
+                    }
+                    if (showReviewPrompt && availableUpdate == null) {
+                        ReviewPromptCard(
+                            onRate = { stars -> feedbackRequest = FeedbackType.REVIEW to stars },
+                            onDismiss = viewModel::dismissReviewPrompt
+                        )
+                    }
                     val currentTrack = playbackState.currentTrack
                     if (currentTrack != null) {
                         val previewId = playbackState.previewRequest?.id
@@ -607,6 +642,9 @@ fun AudiofyRoot(
                             onRescanNow = viewModel::rescanStorage,
                             selectedThemeId = themeId,
                             onThemeChange = viewModel::setThemeId,
+                            onOpenFeedback = { type -> feedbackRequest = type to 0 },
+                            onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
+                            onOpenLink = openLink,
                             onBack = { navState.popCurrentScreen() }
                         )
                     }
@@ -702,6 +740,27 @@ fun AudiofyRoot(
         onLoadPlaylist = viewModel::loadPlaylistFromYouTubeSong,
         onDismiss = viewModel::closeYouTubeExtractor
     )
+
+    feedbackRequest?.let { (type, stars) ->
+        FeedbackSheet(
+            initialType = type,
+            initialRating = stars,
+            sending = feedbackSending,
+            onSend = { report -> viewModel.sendFeedback(report) { feedbackRequest = null } },
+            onOpenGithub = {
+                openLink(FeedbackClient.githubIssueUrl(FeedbackReport(type = type), FeedbackClient.deviceInfo()))
+                feedbackRequest = null
+            },
+            onDismiss = { feedbackRequest = null }
+        )
+    }
+
+    if (pendingCrash != null) {
+        CrashReportDialog(
+            onSend = viewModel::sendCrashReport,
+            onDismiss = viewModel::discardCrashReport
+        )
+    }
 
     if (showCreatePlaylistDialog) {
         CreatePlaylistDialog(

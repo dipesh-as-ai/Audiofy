@@ -46,6 +46,28 @@ class AudiofyPreferences @Inject constructor(
         _themeId.value = id
     }
 
+    // ---- Growth: review prompt + update check (stored on device only) ----
+    val firstOpenAt: Long
+        get() = prefs.getLong(KEY_FIRST_OPEN, 0L).takeIf { it > 0L }
+            ?: System.currentTimeMillis().also { prefs.edit().putLong(KEY_FIRST_OPEN, it).apply() }
+    val songsPlayed: Int get() = prefs.getInt(KEY_SONGS_PLAYED, 0)
+    val reviewDismissals: Int get() = prefs.getInt(KEY_REVIEW_DISMISSALS, 0)
+    val reviewLastDismissedAt: Long get() = prefs.getLong(KEY_REVIEW_DISMISSED_AT, 0L)
+    val hasReviewed: Boolean get() = prefs.getBoolean(KEY_REVIEWED, false)
+    var lastUpdateCheckAt: Long
+        get() = prefs.getLong(KEY_UPDATE_CHECKED_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_UPDATE_CHECKED_AT, value).apply()
+    var dismissedUpdateVersion: String
+        get() = prefs.getString(KEY_UPDATE_DISMISSED, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_UPDATE_DISMISSED, value).apply()
+
+    fun incrementSongsPlayed() = prefs.edit().putInt(KEY_SONGS_PLAYED, songsPlayed + 1).apply()
+    fun markReviewed() = prefs.edit().putBoolean(KEY_REVIEWED, true).apply()
+    fun dismissReviewPrompt() = prefs.edit()
+        .putInt(KEY_REVIEW_DISMISSALS, reviewDismissals + 1)
+        .putLong(KEY_REVIEW_DISMISSED_AT, System.currentTimeMillis())
+        .apply()
+
     fun setMinDurationSeconds(seconds: Int) {
         val clamped = seconds.coerceIn(0, 120)
         prefs.edit().putInt(KEY_MIN_DURATION_SEC, clamped).apply()
@@ -68,6 +90,13 @@ class AudiofyPreferences @Inject constructor(
         private const val KEY_EXCLUDE_VOICE = "exclude_voice"
         private const val KEY_MAX_WORKERS = "max_workers"
         private const val KEY_THEME = "theme_id"
+        private const val KEY_FIRST_OPEN = "first_open_at"
+        private const val KEY_SONGS_PLAYED = "songs_played"
+        private const val KEY_REVIEW_DISMISSALS = "review_dismissals"
+        private const val KEY_REVIEW_DISMISSED_AT = "review_dismissed_at"
+        private const val KEY_REVIEWED = "has_reviewed"
+        private const val KEY_UPDATE_CHECKED_AT = "update_checked_at"
+        private const val KEY_UPDATE_DISMISSED = "update_dismissed_version"
         const val DEFAULT_THEME = "purple_night"
         private const val LEGACY_KEY_CLIENT_ID = "spotify_client_id"
         private const val LEGACY_KEY_CLIENT_SECRET = "spotify_client_secret"

@@ -24,6 +24,11 @@ android {
         versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Public Google Form that receives in-app reviews/bug reports (not a secret: anyone can submit it).
+        // Empty = not set up yet; the app then falls back to a pre-filled GitHub issue.
+        buildConfigField("String", "FEEDBACK_FORM_ID", "\"\"")
+        buildConfigField("String", "FEEDBACK_ENTRIES", "\"\"")
         vectorDrawables {
             useSupportLibrary = true
         }

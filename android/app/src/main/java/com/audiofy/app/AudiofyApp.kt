@@ -10,6 +10,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.audiofy.app.data.feedback.CrashReporter
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -42,6 +43,7 @@ class AudiofyApp : Application(), Configuration.Provider, ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(this)
         createNotificationChannels()
     }
 
