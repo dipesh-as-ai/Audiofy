@@ -75,49 +75,61 @@ Pattern-interrupt openers. Each pairs with a 5–8 s screen recording of Audiofy
 
 ---
 
-## 4. Launch channels (week by week)
+## 4. Launch plan: first 30 days
 
-### Week 0: Before posting anywhere
-- [ ] Signed release APK published as a **GitHub Release**, with its SHA-256 in the release notes. The direct download link always serves the newest version: `https://github.com/dipesh-as-ai/Audiofy/releases/latest/download/Audiofy.apk`
-- [ ] Install-tested on 3+ different Android phones (including a Samsung, which has the strictest "unknown apps" prompts).
-- [ ] Create @audiofy-style handles on TikTok, Instagram, YouTube Shorts and X (same name everywhere).
+**Main link everywhere:** the website, `https://dipesh-as-ai.github.io/Audiofy/`, with a `utm_source` tag per channel. All post copy and tagged links are in [posts/ready-to-post.md](posts/ready-to-post.md).
 
-### Week 1: Short-form video (main engine)
-- 2–3 videos per day across TikTok / Reels / Shorts, rotating hooks from §2.
-- Link in bio goes to the GitHub releases page (`https://github.com/dipesh-as-ai/Audiofy/releases/latest`), which shows the notes and install steps. Use the direct `.apk` link only where people are already on their phone.
+### Before posting (day 0)
+- [ ] Google Form connected in the app, and GA4 ID added to the website (see "Measure" below)
+- [ ] Release v1.1.0, which has in-app feedback and update checks, so every new user can report bugs and gets fixes
+- [ ] Install-tested on 2-3 phones (one Samsung: strictest "unknown apps" prompts)
+- [ ] Same handle on Instagram, YouTube, X and Threads; website link in every bio
 
-### Week 2: Communities
-Read each community's self-promotion rules first. Post as the developer, be transparent, and reply to every comment.
-- **Reddit:** r/androidapps, r/AndroidApps-style app showcases, r/sideloaded, and travel/commuter/student subs only where self-promo is allowed. Use a "I built X because Y" framing, with a GIF of the airplane-mode test.
-- **Telegram / Discord** Android app channels and student servers (ask the admins first).
-- **X / Threads:** a build-in-public thread: "I built a free offline music app for Android. Here's what I learned."
+### Calendar
+| Days | Do this | Why |
+|---|---|---|
+| 1-2 | Share with 20-30 friends and college/WhatsApp groups (chat link). Ask for honest reviews in the app. | First reviews + first bugs, before strangers see it |
+| 3 | r/androidapps "Dev" post | Highest-intent Android audience |
+| 3-30 | 1 short video per day (scripts in §3), rotating hooks from §2 | Main growth engine; ~1 in 20 videos breaks out |
+| 5 | X/Threads build-in-public thread | Developers share, and reach compounds |
+| 7 | **Review loop #1** (below), then ship a fix update | Users see you listen |
+| 8 | r/Android showcase thread + 2 student/city subs with promo threads | Commuters and students are the core audience |
+| 10 | AlternativeTo listing, 1-2 APK directories | Permanent search traffic |
+| 12 | Discord music, Android and college servers (#self-promo only) | Small but loyal |
+| 14 | **Review loop #2**, then update + changelog video | |
+| 15-21 | Email 5-10 small Android YouTubers/bloggers per week | One mid-size video can be 1,000+ installs |
+| 21 | **Review loop #3** | |
+| 22-24 | Product Hunt launch (Tue-Thu) | Spike + backlinks |
+| 28 | **Review loop #4** + month-1 report | Decide which 2 channels to double down on |
 
-### Week 3: Directories and press
-- Submit to free-app roundups and Android app directories that accept APKs (APKPure-style, Uptodown-style). Each listing is extra discovery and backlinks.
-- Product Hunt-style launch: tagline "Every song. Offline. In seconds.", first comment telling the "why" story.
-- Pitch 5–10 small Android/tech YouTubers and bloggers with a 1-paragraph email + 20 s demo video.
+## 5. Measure: what is working
 
-### Ongoing
-- Ship an update every 2–3 weeks and post a changelog video ("Audiofy v1.1: sleep timer fades smoother…"). Updates give you a reason to post.
+Three sources, all free:
 
----
+| What | Where | How often |
+|---|---|---|
+| Website visitors and **download clicks per channel** | Google Analytics 4 → Reports → Acquisition → Traffic acquisition (session source = your `utm_source`); Events → `download_click` | Daily glance, weekly scorecard |
+| **Actual APK downloads** per version, stars, GitHub visitors and referrers | `metrics/README.md` in the repo, updated daily by the "Growth metrics" GitHub Action (history in `metrics/*.csv`) | Weekly |
+| **Reviews, ratings, bugs, crash reports** | The Google Form's response sheet + GitHub Issues/Discussions | Every 2-3 days |
+| Short-video 3-second retention | Each platform's analytics | Per video |
 
-## 5. What to measure
+### Weekly scorecard (copy into a note every Sunday)
+| Week | Site visitors | Download clicks | APK downloads (Δ) | Reviews | Avg rating | Top channel | Top complaint |
+|---|---|---|---|---|---|---|---|
+| 1 | | | | | | | |
 
-| Metric | Where | Target (month 1) |
-|--------|-------|------------------|
-| APK downloads | GitHub Release asset `download_count` (`gh release view --json assets`) | 1,000 |
-| Repo visitors & referrers | GitHub → Insights → Traffic (last 14 days) | double down on the best channel |
-| Link clicks per channel | the bio-link tool you use, or one tagged link per channel | shows which platform sells |
-| Video 3-s retention | TikTok/IG analytics | ≥ 60% means the hook works |
+Targets for month 1: 1,000 APK downloads, 50 reviews, average rating 4.2+, under 1 crash report per 100 downloads.
 
-GitHub Releases has no bandwidth bill for public repos, so there's no download cap to watch.
-
----
+### Review loop (weekly, 30 minutes)
+1. Read every new Form response, Issue and Discussion. Tag each one: bug, idea, praise or confusion.
+2. Pick the **top 3** by how many people hit them. Crashes always come first.
+3. Fix them, bump the version, publish a release. The in-app Update banner tells existing users.
+4. Reply to every Issue/Discussion you fixed with "Fixed in vX, thank you!", and post a 15-second changelog video ("You asked, we fixed it").
+5. Note the most repeated praise and use it as next week's hook.
 
 ## 6. Guardrails (protect the launch)
 
 - **No fake reviews, fake download counts or bot engagement.** Platforms ban for it, and it kills trust when found.
-- **Don't claim it's "legal music" or "free music".** Claim what's true: *the app* is free, no ads, no account, and it works offline. The site footer already says to download only content you have the right to.
+- **Don't claim it's "legal music" or "free music".** Claim what's true: *the app* is free, no ads, no account, and it works offline. The website footer says to download only content you have the right to.
 - **Expect "Play Protect" warnings** on some phones for any app from outside the Play Store. The FAQ and pinned comments should say this up front, with the checksum as proof.
 - **Answer the safety question proactively.** Sideloaders worry about malware. The no-trackers, minimal-permissions and checksum story is a marketing asset, so use it.
