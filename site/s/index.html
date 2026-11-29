@@ -115,7 +115,11 @@
         ? `intent://s/${payload}#Intent;scheme=audiofy;package=com.audiofy.app;S.browser_fallback_url=${fallback};end`
         : `audiofy://s/${payload}`;
       open.addEventListener("click", () => track("share_open_app"));
-      if (!isAndroid) open.hidden = true;
+      if (!isAndroid) {
+        open.hidden = true;
+        document.querySelector(".hint").textContent =
+          "Audiofy is an Android app. Open this link on your Android phone to download every song and listen offline.";
+      }
       show("content");
       track("share_link_view", { kind: isSong ? "song" : "playlist", songs: songs.length });
     } catch (e) {

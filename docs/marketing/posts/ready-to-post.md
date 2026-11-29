@@ -96,3 +96,13 @@ Submit only where you can upload your own signed APK and keep it updated: e.g. A
 ### Small YouTubers and blogs (5-10 per week)
 **Subject:** Free offline music app for your Android roundup?
 > Hi [name], I liked your video on [their video]. I built Audiofy, a free Android music player that saves songs and playlists offline with synced lyrics: no ads, no account. Here's a 20-second demo: [video link]. Happy to answer anything or add a feature your viewers ask for. Site: [link]
+
+---
+
+## Share-a-playlist hooks (1.2.0+)
+
+Every shared playlist is also an invite: the link shows the song list and a free download button to anyone who doesn't have Audiofy yet.
+
+- Video: "I sent my gym playlist to my friend. He tapped one link and had all 40 songs offline." (screen-record: Share → WhatsApp → friend's phone → Download all)
+- Post: "Make a playlist in Audiofy, tap Share, drop the link in your group chat. Everyone gets the same songs offline in one tap."
+- Ask in Discussions / Reddit comments: "Share your best road-trip playlist link below 👇" (user-generated playlists = free content + invites)

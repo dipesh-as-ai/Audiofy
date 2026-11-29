@@ -24,7 +24,9 @@ Website: **https://dipesh-as-ai.github.io/Audiofy/** · All versions, release no
 
 - **Whole playlists, one tap:** paste a link and every track downloads in parallel (up to 5 at once)
 - **Offline library:** files land in `Music/Audiofy`, organized by playlist, fully tagged
-- **Playlists tab:** make your own playlists and play or shuffle any of them in one tap
+- **Playlists tab:** make your own playlists, drag songs into any order, and play or shuffle in one tap
+- **Share playlists and songs:** send a link, and your friend gets the exact same songs in one tap
+- **Updates inside the app:** one tap downloads, checks and installs the newest version
 - **Lyrics for almost every song:** synced lyrics that scroll with the music, even for sped-up and Nightcore versions
 - **5 themes:** Purple, Midnight, Paper, Forest and Mint
 - **Equalizer**, sleep timer, lock-screen and Bluetooth controls, background playback
