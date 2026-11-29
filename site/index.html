@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Audiofy: offline music for Android, free</title>
+  <meta name="description" content="Search any song or paste a playlist link. Audiofy saves it to your Android phone with cover art and lyrics, so it plays anywhere, even with no signal. Free, no ads, no account.">
+  <meta name="theme-color" content="#FAFAF8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#09090B" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="canonical" href="https://dipesh-as-ai.github.io/Audiofy/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Audiofy: your music, no signal needed">
+  <meta property="og:description" content="Search a song or paste a playlist. Listen offline, with lyrics. Free for Android.">
+  <meta property="og:image" content="https://dipesh-as-ai.github.io/Audiofy/assets/og-image.png">
+  <meta property="og:url" content="https://dipesh-as-ai.github.io/Audiofy/">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <a class="brand" href="#" aria-label="Audiofy home">
+      <img class="brand-mark" src="assets/logo-ink.png" alt="" width="36" height="36">
+      <span>Audiofy</span>
+    </a>
+    <nav class="top-nav" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-small" data-download="header" href="https://github.com/dipesh-as-ai/Audiofy/releases/latest/download/Audiofy.apk">Download</a>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="hero-copy">
+        <h1>Your music.<br>No signal needed.</h1>
+        <p class="lede">Search any song or paste a playlist link. Audiofy saves it to your phone with cover art and lyrics, so it keeps playing on the train, the plane and everywhere your data gives up.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" data-download="hero" href="https://github.com/dipesh-as-ai/Audiofy/releases/latest/download/Audiofy.apk">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1zM5 19h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2z"/></svg>
+            Download for Android
+          </a>
+          <a class="btn btn-ghost" href="#install">How to install</a>
+        </div>
+        <p class="meta"><span data-version>Latest version</span> · <span data-size>about 4 MB</span> · Android 8.0+ · Free</p>
+      </div>
+
+      <div class="phone" aria-hidden="true">
+        <div class="phone-screen">
+          <div class="np-art">
+            <img src="assets/logo-light.png" alt="" width="140" height="140">
+          </div>
+          <div class="np-title">Midnight Drive</div>
+          <div class="np-artist">Your playlist · offline</div>
+          <div class="np-bar"><span></span></div>
+          <ol class="np-lyrics">
+            <li>Windows down, the city sleeping</li>
+            <li class="on">Signal gone, the song still playing</li>
+            <li>Every word right where I left it</li>
+          </ol>
+          <div class="np-badge">✈ Airplane mode</div>
+        </div>
+      </div>
+    </section>
+
+    <ul class="proof" aria-label="What Audiofy promises">
+      <li>Free forever</li>
+      <li>No ads</li>
+      <li>No account</li>
+      <li>No trackers</li>
+    </ul>
+
+    <section class="how" aria-labelledby="how-title">
+      <h2 id="how-title">Three taps from link to offline</h2>
+      <ol class="steps">
+        <li><strong>Search or paste.</strong> Type a song, or paste a playlist or album link from your music app.</li>
+        <li><strong>Download.</strong> Whole playlists download several songs at a time, with titles, artists and covers.</li>
+        <li><strong>Play anywhere.</strong> Your library lives in <code>Music/Audiofy</code>. No data, no buffering.</li>
+      </ol>
+    </section>
+
+    <section id="features" class="features" aria-labelledby="features-title">
+      <h2 id="features-title">Built for listening, not streaming</h2>
+      <div class="feature-grid">
+        <article class="feature feature-wide">
+          <h3>Lyrics that keep time</h3>
+          <p>Synced lyrics scroll with the song, even on sped-up and slowed versions. When a song has no synced lyrics, Audiofy finds the words elsewhere.</p>
+        </article>
+        <article class="feature">
+          <h3>Playlists, your way</h3>
+          <p>Import a playlist with one paste, or build your own and shuffle it in one tap.</p>
+        </article>
+        <article class="feature">
+          <h3>Five looks</h3>
+          <p>Purple Night, Midnight, Paper, Forest and Mint.</p>
+          <div class="swatches" aria-hidden="true">
+            <span style="--bg:#09090B;--ac:#7C3AED"></span>
+            <span style="--bg:#000;--ac:#fff"></span>
+            <span style="--bg:#fff;--ac:#111"></span>
+            <span style="--bg:#060A07;--ac:#22C55E"></span>
+            <span style="--bg:#fff;--ac:#15803D"></span>
+          </div>
+        </article>
+        <article class="feature">
+          <h3>A proper player</h3>
+          <p>Equalizer, sleep timer, lock-screen and Bluetooth controls, background play.</p>
+        </article>
+        <article class="feature">
+          <h3>Your old music too</h3>
+          <p>Picks up songs already on your phone and sorts them by artist, album and folder.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="install" class="install" aria-labelledby="install-title">
+      <h2 id="install-title">Install in under a minute</h2>
+      <p class="section-lede">Audiofy isn't on the Play Store, so Android asks one extra question. That's normal for any app installed from the web.</p>
+      <ol class="install-steps">
+        <li>
+          <h3>Download the APK</h3>
+          <p>Open this page on your Android phone and tap <a data-download="install" href="https://github.com/dipesh-as-ai/Audiofy/releases/latest/download/Audiofy.apk">Download</a>.</p>
+        </li>
+        <li>
+          <h3>Allow the install</h3>
+          <p>Open <em>Audiofy.apk</em> from your notifications. If asked, turn on <em>Allow from this source</em> for your browser, then go back.</p>
+        </li>
+        <li>
+          <h3>Tap Install</h3>
+          <p>Open Audiofy, allow music access, and search your first song. Updates install over the top and keep your library.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="privacy" class="safety" aria-labelledby="safety-title">
+      <h2 id="safety-title">Is it safe?</h2>
+      <div class="safety-grid">
+        <div>
+          <h3>No trackers in the app</h3>
+          <p>The app has no analytics and no ads. Reviews, bug reports and crash reports are sent only when you tap Send.</p>
+        </div>
+        <div>
+          <h3>Only the permissions a player needs</h3>
+          <p>Music and storage access, notifications and internet. No contacts, no location, no microphone.</p>
+        </div>
+        <div>
+          <h3>Check it yourself</h3>
+          <p>Every release is signed with the same key, and each APK's SHA-256 is listed on the <a href="https://github.com/dipesh-as-ai/Audiofy/releases">releases page</a>. Signing certificate:</p>
+          <code class="hash">3292a0d5b323571c2f838942c83af137efbb1722d4f31fd9f3a0716e01897529</code>
+        </div>
+        <div>
+          <h3>About this website</h3>
+          <p>This page uses Google Analytics to count visits and download clicks, so we know which posts help people find Audiofy. The app itself does not.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">Questions</h2>
+      <details>
+        <summary>My phone says the app may be harmful. Is it?</summary>
+        <p>Play Protect shows that warning for many apps installed outside the Play Store. Tap <em>More details</em>, then <em>Install anyway</em>. You can compare the APK's checksum with the one on the releases page first.</p>
+      </details>
+      <details>
+        <summary>How do I update?</summary>
+        <p>Audiofy tells you inside the app when a new version is out. Tap <em>Update</em>, install it over the old one, and your songs and playlists stay.</p>
+      </details>
+      <details>
+        <summary>Where are my songs saved?</summary>
+        <p>In <code>Music/Audiofy</code> on your phone, one folder per playlist. Other music players can see them too.</p>
+      </details>
+      <details>
+        <summary>Does it cost anything?</summary>
+        <p>No. Audiofy is free, with no ads, no subscription and no account.</p>
+      </details>
+      <details>
+        <summary>Is there an iPhone version?</summary>
+        <p>Not yet. Audiofy is Android only.</p>
+      </details>
+    </section>
+
+    <section class="feedback" aria-labelledby="feedback-title">
+      <h2 id="feedback-title">Tell us what to fix next</h2>
+      <p>Every update starts with what users report. Rate Audiofy or report a problem in the app (<em>Settings → About &amp; feedback</em>), or here:</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" data-feedback data-outbound="feedback" href="https://github.com/dipesh-as-ai/Audiofy/discussions">Leave a review</a>
+        <a class="btn btn-ghost" data-outbound="discussions" href="https://github.com/dipesh-as-ai/Audiofy/discussions">Join the community</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-brand">
+      <img src="assets/logo-ink.png" alt="" width="28" height="28" class="brand-mark">
+      <span>Audiofy</span>
+    </div>
+    <p>Download only music you have the right to. Audiofy is an independent app and is not affiliated with any music service.</p>
+    <p><a href="https://github.com/dipesh-as-ai/Audiofy">GitHub</a> · <a href="https://github.com/dipesh-as-ai/Audiofy/releases">All releases</a> · <a href="#privacy">Privacy</a></p>
+  </footer>
+
+  <div class="sticky-cta" data-sticky>
+    <a class="btn btn-primary" data-download="sticky" href="https://github.com/dipesh-as-ai/Audiofy/releases/latest/download/Audiofy.apk">Download Audiofy, free</a>
+  </div>
+</body>
+</html>
