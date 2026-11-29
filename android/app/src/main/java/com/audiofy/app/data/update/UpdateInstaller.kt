@@ -131,8 +131,8 @@ class UpdateInstaller @Inject constructor(
         val archive = archiveInfo(pm, apk) ?: return "The downloaded file isn't a valid Audiofy update."
         if (archive.packageName != context.packageName) return "The downloaded file isn't Audiofy."
         val installed = installedInfo(pm)
-        if (installed != null && versionCode(archive) <= versionCode(installed)) {
-            return "You already have this version."
+        if (installed != null && versionCode(archive) < versionCode(installed)) {
+            return "This update is older than the version you have."
         }
         val newCerts = certificateHashes(archive)
         val currentCerts = installed?.let(::certificateHashes).orEmpty()
