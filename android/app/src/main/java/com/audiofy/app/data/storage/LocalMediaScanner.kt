@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.database.ContentObserver
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -38,7 +39,8 @@ data class ScanProgressState(
 class LocalMediaScanner @Inject constructor(
     @ApplicationContext private val context: Context,
     private val trackDao: TrackDao,
-    private val preferences: AudiofyPreferences
+    private val preferences: AudiofyPreferences,
+    private val artworkRepairer: ArtworkRepairer
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var observerRegistered = false
@@ -157,10 +159,15 @@ class LocalMediaScanner @Inject constructor(
                     val filePath = rawPath.ifBlank { contentUri }
                     val existing = existingByPath[filePath] ?: existingByUri[contentUri]
 
-                    val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
+                    val rawTitle = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
                         ?: File(filePath).nameWithoutExtension
                     val rawArtist = cursor.getString(artistCol).orEmpty()
-                    val artist = if (rawArtist.isBlank() || rawArtist == "<unknown>") "Unknown Artist" else rawArtist
+                    // Untagged downloads (WEBM/OPUS) come back as "<unknown>"; recover "Artist - Title" from the name
+                    val split = if (TrackTextHeuristics.isUnknownArtist(rawArtist)) {
+                        TrackTextHeuristics.splitArtistTitle(rawTitle)
+                    } else null
+                    val title = split?.second ?: rawTitle
+                    val artist = split?.first ?: if (TrackTextHeuristics.isUnknownArtist(rawArtist)) "Unknown Artist" else rawArtist
                     val rawAlbum = cursor.getString(albumCol).orEmpty()
                     val album = if (rawAlbum.isBlank() || rawAlbum == "<unknown>") "Single / Unknown" else rawAlbum
                     val albumId = cursor.getLong(albumIdCol)
@@ -169,7 +176,7 @@ class LocalMediaScanner @Inject constructor(
                     val folderPath = parentDir?.absolutePath ?: relPath.trimEnd('/')
                     val folderName = parentDir?.name ?: relPath.trimEnd('/').substringAfterLast('/').ifBlank { "Music" }
 
-                    val isAudiofyFolder = checkPath.contains("music/audiofy") || checkPath.contains("audiofy/")
+                    val isAudiofyFolder = TrackTextHeuristics.isAudiofyPath(checkPath)
                     val isYouTubeFolder = checkPath.contains("youtube singles")
                     val source = existing?.source ?: when {
                         isYouTubeFolder -> TrackSource.YOUTUBE_IMPORT
@@ -185,15 +192,22 @@ class LocalMediaScanner @Inject constructor(
                         "content://media/external/audio/albumart/$albumId"
                     } else null
 
-                    val artworkUri = existing?.artworkUri ?: folderCover ?: mediaStoreArt
+                    // Downloaded songs share one MediaStore album per playlist, so album art would give
+                    // every song in a playlist the same cover. Prefer the file's own embedded picture.
+                    val keptArtwork = existing?.artworkUri?.takeIf { uri ->
+                        isUsableArtwork(uri) && !(isAudiofyFolder && uri.contains("/albumart/"))
+                    }
+                    val artworkUri = keptArtwork
+                        ?: extractEmbeddedArtwork(mediaId, contentUri)
+                        ?: if (isAudiofyFolder) null else (folderCover ?: mediaStoreArt)
                     val trackId = existing?.trackId ?: "ms_$mediaId"
                     seenIds += trackId
 
                     discovered += TrackEntity(
                         trackId = trackId,
                         spotifyTrackId = existing?.spotifyTrackId,
-                        title = existing?.title ?: title,
-                        artist = existing?.artist ?: artist,
+                        title = if (split != null && TrackTextHeuristics.isUnknownArtist(existing?.artist)) title else existing?.title ?: title,
+                        artist = existing?.artist?.takeUnless { TrackTextHeuristics.isUnknownArtist(it) } ?: artist,
                         album = existing?.album ?: album,
                         albumArtist = existing?.albumArtist ?: artist,
                         durationMs = if (durationMs > 0) durationMs else (existing?.durationMs ?: 0L),
@@ -232,6 +246,8 @@ class LocalMediaScanner @Inject constructor(
                 lastScanCount = discovered.size,
                 lastScanTimestamp = System.currentTimeMillis()
             )
+            // Fetch covers online for downloaded songs that still have none (e.g. after a reinstall)
+            scope.launch { runCatching { artworkRepairer.repairMissing() } }
             discovered.size
         } catch (_: SecurityException) {
             _scanState.value = _scanState.value.copy(isScanning = false)
@@ -239,6 +255,40 @@ class LocalMediaScanner @Inject constructor(
         } catch (_: Exception) {
             _scanState.value = _scanState.value.copy(isScanning = false)
             0
+        }
+    }
+
+    /** A file:// cover cached in app storage disappears on uninstall; treat a missing one as absent. */
+    private fun isUsableArtwork(uri: String): Boolean {
+        if (uri.isBlank()) return false
+        if (!uri.startsWith("file:")) return true
+        return Uri.parse(uri).path?.let { File(it).exists() } == true
+    }
+
+    /**
+     * Copies the audio file's own embedded cover into app storage once. A ".none" marker
+     * records files without one so later scans don't reopen them.
+     */
+    private fun extractEmbeddedArtwork(mediaId: Long, contentUri: String): String? {
+        val dir = File(context.filesDir, "artworks").apply { mkdirs() }
+        val out = File(dir, "emb_$mediaId.jpg")
+        if (out.exists() && out.length() > 256L) return Uri.fromFile(out).toString()
+        val none = File(dir, "emb_$mediaId.none")
+        if (none.exists()) return null
+        val bytes = runCatching {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, Uri.parse(contentUri))
+                retriever.embeddedPicture
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }.getOrNull()
+        return if (bytes != null && bytes.size > 256) {
+            runCatching { out.writeBytes(bytes) }.getOrNull()?.let { Uri.fromFile(out).toString() }
+        } else {
+            runCatching { none.createNewFile() }
+            null
         }
     }
 

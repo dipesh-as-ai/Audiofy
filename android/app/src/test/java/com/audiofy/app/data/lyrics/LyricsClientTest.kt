@@ -1,6 +1,10 @@
 package com.audiofy.app.data.lyrics
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LyricsClientTest {
@@ -48,4 +52,61 @@ class LyricsClientTest {
             LyricsClient.cleanQueryText("Raya - Slowed & Reverb")
         )
     }
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun `stretches synced lyrics to fit a sped-up version`() {
+        val lines = listOf(LrcLine(10_000, "a"), LrcLine(100_000, "b"))
+        // Original 200 s, Nightcore 160 s -> timings shrink by 0.8
+        val scaled = LyricsClient.scaleToDuration(lines, 200_000, 160_000)
+        assertEquals(listOf(8_000L, 80_000L), scaled.map { it.timeMs })
+    }
+
+    @Test
+    fun `leaves timings alone when durations already match or differ wildly`() {
+        val lines = listOf(LrcLine(10_000, "a"))
+        assertEquals(lines, LyricsClient.scaleToDuration(lines, 200_000, 203_000))
+        assertEquals(lines, LyricsClient.scaleToDuration(lines, 200_000, 60_000))
+    }
+
+    @Test
+    fun `parses VTT captions and drops markup, noise and rolling duplicates`() {
+        val vtt = listOf(
+            "WEBVTT", "Kind: captions", "",
+            "00:00:01.000 --> 00:00:03.000", "[Music]", "",
+            "00:00:04.500 --> 00:00:06.000", "<c>I&#39;m walking</c> on", "",
+            "00:00:06.000 --> 00:00:08.000", "I'm walking on", "",
+            "01:02:03.004 --> 01:02:05.000", "♪ sunshine ♪"
+        ).joinToString("\n")
+        val lines = LyricsClient.parseVtt(vtt)
+        assertEquals(listOf(4_500L, 3_723_004L), lines.map { it.timeMs })
+        assertEquals(listOf("I'm walking on", "sunshine"), lines.map { it.text })
+    }
+
+    @Test
+    fun `picks the synced LRCLIB candidate closest in length`() {
+        val candidates = listOf(
+            obj("""{"duration": 150, "plainLyrics": "plain only"}"""),
+            obj("""{"duration": 230, "syncedLyrics": "[00:01.00] far"}"""),
+            obj("""{"duration": 162, "syncedLyrics": "[00:01.00] near"}""")
+        )
+        val best = LyricsClient.pickLrcCandidate(candidates, 160_000)
+        assertEquals(162_000L, best?.let { LyricsClient.durationOf(it) })
+    }
+
+    @Test
+    fun `reads YouTube Music lyrics browse id and text`() {
+        val next = json.parseToJsonElement(
+            """{"tabs":[{"tabRenderer":{"endpoint":{"browseEndpoint":{"browseId":"MPLYt_abc"}}}}]}"""
+        )
+        assertEquals("MPLYt_abc", LyricsClient.findLyricsBrowseId(next))
+        val browse = json.parseToJsonElement(
+            """{"contents":{"sectionListRenderer":{"contents":[{"musicDescriptionShelfRenderer":{"description":{"runs":[{"text":"Line one"},{"text":"\nLine two"}]}}}]}}}"""
+        )
+        assertEquals("Line one\nLine two", LyricsClient.parseYtMusicLyricsText(browse))
+        assertNull(LyricsClient.findLyricsBrowseId(json.parseToJsonElement("""{"a":{"browseId":"FEmusic"}}""")))
+    }
+
+    private fun obj(s: String): JsonObject = json.parseToJsonElement(s).jsonObject
 }

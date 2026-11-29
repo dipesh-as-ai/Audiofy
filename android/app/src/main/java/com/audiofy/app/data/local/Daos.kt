@@ -37,8 +37,6 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE source = 'LOCAL_STORAGE' ORDER BY title COLLATE NOCASE ASC")
     fun observeLocalTracks(): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE isFavorite = 1 ORDER BY title COLLATE NOCASE ASC")
-    fun observeFavoriteTracks(): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM tracks WHERE lastPlayedAt > 0 ORDER BY lastPlayedAt DESC LIMIT 20")
     fun observeRecentlyPlayed(): Flow<List<TrackEntity>>
@@ -78,8 +76,9 @@ interface TrackDao {
     @Upsert
     suspend fun upsertTracks(tracks: List<TrackEntity>)
 
-    @Query("UPDATE tracks SET isFavorite = :favorite WHERE trackId = :trackId")
-    suspend fun setFavorite(trackId: String, favorite: Boolean)
+    @Query("UPDATE tracks SET artworkUri = :artworkUri WHERE trackId = :trackId")
+    suspend fun updateArtwork(trackId: String, artworkUri: String)
+
 
     @Query("UPDATE tracks SET playCount = playCount + 1, lastPlayedAt = :timestamp WHERE trackId = :trackId")
     suspend fun recordPlay(trackId: String, timestamp: Long = System.currentTimeMillis())
