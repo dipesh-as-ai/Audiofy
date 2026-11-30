@@ -430,11 +430,10 @@ private fun SearchModeSelector(
             .clip(RoundedCornerShape(14.dp))
             .background(ObsidianSurface)
             .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
-            .horizontalScroll(rememberScrollState())
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SearchEngineMode.entries.forEach { mode ->
+        SearchEngineMode.selectable.forEach { mode ->
             val active = mode == selected
             val container by animateColorAsState(
                 targetValue = if (active) PurplePrimary else ObsidianSurface,
@@ -448,7 +447,7 @@ private fun SearchModeSelector(
             )
             Box(
                 modifier = Modifier
-                    .widthIn(min = 76.dp)
+                    .weight(1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(10.dp))
                     .background(container)
@@ -461,12 +460,13 @@ private fun SearchModeSelector(
             ) {
                 Text(
                     text = mode.label,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium,
                     color = content,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp)
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
         }

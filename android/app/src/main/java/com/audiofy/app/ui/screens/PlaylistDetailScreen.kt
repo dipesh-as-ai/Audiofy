@@ -3,6 +3,8 @@ package com.audiofy.app.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.pointerInput
@@ -262,6 +264,12 @@ private fun CollectionDetailScaffold(
     // Drag-to-reorder: a local copy follows the finger; the new order is saved on release.
     val listState = rememberLazyListState()
     var ordered by remember(tracks) { mutableStateOf(tracks) }
+    var findQuery by rememberSaveable { mutableStateOf("") }
+    val visible = remember(ordered, findQuery) {
+        val q = findQuery.trim().lowercase()
+        if (q.isEmpty()) ordered
+        else ordered.filter { t -> listOf(t.title, t.artist, t.album).any { it.lowercase().contains(q) } }
+    }
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val haptics = LocalHapticFeedback.current
@@ -430,6 +438,46 @@ private fun CollectionDetailScaffold(
             }
         }
 
+        if (tracks.size > 1) {
+            item(key = "find_in_list") {
+                OutlinedTextField(
+                    value = findQuery,
+                    onValueChange = { findQuery = it },
+                    placeholder = { Text(if (onReorder != null) "Find in this playlist" else "Find a song here", color = TextSecondary) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PurpleSoft) },
+                    trailingIcon = {
+                        if (findQuery.isNotEmpty()) {
+                            IconButton(onClick = { findQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = TextSecondary)
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = PurpleGlow,
+                        unfocusedBorderColor = ObsidianBorder,
+                        focusedContainerColor = ObsidianSurfaceElevated,
+                        unfocusedContainerColor = ObsidianSurfaceElevated,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        cursorColor = PurpleGlow
+                    )
+                )
+                if (findQuery.isNotBlank() && visible.isEmpty()) {
+                    Text(
+                        "No songs here match \"$findQuery\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    )
+                }
+            }
+        }
+
         if (tracks.isEmpty()) {
             item {
                 Column(
@@ -461,11 +509,11 @@ private fun CollectionDetailScaffold(
                 }
             }
         } else {
-            itemsIndexed(ordered, key = { _, t -> t.trackId }) { _, track ->
+            itemsIndexed(visible, key = { _, t -> t.trackId }) { _, track ->
                 val isSelected = track.trackId in selectedTrackIds
                 val isDragging = track.trackId == draggingId
                 // In playlists, holding anywhere on a song picks it up for drag-to-reorder
-                val reorderable = onReorder != null && ordered.size > 1
+                val reorderable = onReorder != null && ordered.size > 1 && findQuery.isBlank()
                 val dragGesture = if (reorderable) {
                     Modifier.pointerInput(track.trackId) {
                         detectDragGesturesAfterLongPress(

@@ -121,7 +121,12 @@ enum class SearchEngineMode(val label: String) {
     SPOTIFY("Songs"),
     YOUTUBE("YouTube search"),
     LOCAL("On device"),
-    FINDER("Song finder")
+    FINDER("Song finder");
+
+    companion object {
+        /** Modes shown in the Search switch. On-device search now lives inside each playlist/collection. */
+        val selectable = listOf(SPOTIFY, YOUTUBE, FINDER)
+    }
 }
 
 sealed interface YouTubeExtractUiState {
@@ -552,7 +557,7 @@ class AudiofyViewModel @Inject constructor(
     }
 
     fun setSearchEngineMode(mode: SearchEngineMode) {
-        _searchEngineMode.value = mode
+        _searchEngineMode.value = if (mode == SearchEngineMode.LOCAL) SearchEngineMode.SPOTIFY else mode
     }
 
     // ---- Share links (playlists and songs) ----
