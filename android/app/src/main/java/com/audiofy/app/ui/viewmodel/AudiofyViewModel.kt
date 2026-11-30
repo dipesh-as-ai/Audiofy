@@ -14,6 +14,11 @@ import com.audiofy.app.data.importer.SpotifyExportFileParser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.audiofy.app.data.importer.YouTubeAudioResolver
 import com.audiofy.app.data.share.SharedCollection
+import com.audiofy.app.data.finder.FinderResult
+import com.audiofy.app.data.finder.FinderState
+import com.audiofy.app.data.finder.PlatformCredits
+import com.audiofy.app.data.finder.RankedCandidate
+import com.audiofy.app.data.finder.SongFinder
 import com.audiofy.app.data.share.SharedSong
 import com.audiofy.app.data.share.ShareLinkCodec
 import com.audiofy.app.BuildConfig
@@ -115,7 +120,8 @@ data class LyricsUiState(
 enum class SearchEngineMode(val label: String) {
     SPOTIFY("Songs"),
     YOUTUBE("YouTube search"),
-    LOCAL("On device")
+    LOCAL("On device"),
+    FINDER("Song finder")
 }
 
 sealed interface YouTubeExtractUiState {
@@ -142,8 +148,75 @@ class AudiofyViewModel @Inject constructor(
     private val preferences: AudiofyPreferences,
     private val feedbackClient: FeedbackClient,
     private val updateChecker: UpdateChecker,
-    private val updateInstaller: UpdateInstaller
+    private val updateInstaller: UpdateInstaller,
+    private val songFinder: SongFinder
 ) : ViewModel() {
+
+    // ---- Song finder (identify the exact song used in a reel / Short / saved video) ----
+    private val _finderInput = MutableStateFlow("")
+    val finderInput: StateFlow<String> = _finderInput.asStateFlow()
+    private val _finderState = MutableStateFlow<FinderState>(FinderState.Idle)
+    val finderState: StateFlow<FinderState> = _finderState.asStateFlow()
+    private var finderJob: kotlinx.coroutines.Job? = null
+
+    fun updateFinderInput(text: String) { _finderInput.value = text }
+
+    fun clearFinder() {
+        finderJob?.cancel()
+        _finderInput.value = ""
+        _finderState.value = FinderState.Idle
+    }
+
+    fun findSongFromLink(text: String = _finderInput.value) {
+        val input = text.trim()
+        if (input.isBlank()) {
+            _finderState.value = FinderState.Failed("Paste a YouTube Short or Instagram reel link first.")
+            return
+        }
+        _finderInput.value = input
+        runFinder { onStage -> songFinder.findFromLink(input, onStage) }
+    }
+
+    fun findSongFromVideo(uri: android.net.Uri) {
+        _searchEngineMode.value = SearchEngineMode.FINDER
+        runFinder { onStage -> songFinder.findFromVideo(uri, onStage) }
+    }
+
+    private fun runFinder(block: suspend ((String) -> Unit) -> FinderResult) {
+        finderJob?.cancel()
+        finderJob = viewModelScope.launch {
+            _finderState.value = FinderState.Working("Starting…")
+            _finderState.value = try {
+                FinderState.Found(block { stage -> _finderState.value = FinderState.Working(stage) })
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (e: SongFinder.FinderException) {
+                FinderState.Failed(e.message ?: SongFinder.NO_MATCH)
+            } catch (e: Exception) {
+                FinderState.Failed("Something went wrong while finding the song. Check your connection and try again.")
+            }
+        }
+    }
+
+    /** Uses the identified title/artist/cover (clean metadata) with the matched YouTube audio. */
+    private fun finderItem(result: FinderResult, cand: RankedCandidate) = cand.item.copy(
+        title = result.song.title,
+        subtitle = result.song.artist.ifBlank { cand.item.subtitle },
+        coverUrl = result.song.coverUrl.ifBlank { cand.item.coverUrl }
+    )
+
+    fun previewFinderCandidate(result: FinderResult, cand: RankedCandidate) {
+        val item = finderItem(result, cand)
+        previewOnlineSong(
+            PreviewTrackRequest(
+                id = item.id, title = item.title, artist = item.subtitle, album = result.song.album.ifBlank { "Preview" },
+                coverUrl = item.coverUrl, durationMs = item.durationMs, sourceUrl = item.sourceUrl
+            )
+        )
+    }
+
+    fun downloadFinderCandidate(result: FinderResult, cand: RankedCandidate) = downloadOnlineTrack(finderItem(result, cand))
+
 
     private val _uiMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val uiMessages = _uiMessages.asSharedFlow()
@@ -448,6 +521,13 @@ class AudiofyViewModel @Inject constructor(
     fun handleIncomingSpotifyShare(sharedText: String) {
         ShareLinkCodec.extractLink(sharedText)?.let { link ->
             openSharedLink(link)
+            return
+        }
+        // Reels and Shorts go to Song finder: the user wants the song *in* the clip
+        val clip = Regex("""https?://\S+""").find(sharedText)?.value
+        if (clip != null && (PlatformCredits.instagramShortcode(clip) != null || clip.contains("/shorts/"))) {
+            _searchEngineMode.value = SearchEngineMode.FINDER
+            findSongFromLink(clip)
             return
         }
         val spotifyToken = SpotifyEmbedClient.extractFirstSpotifyToken(sharedText)

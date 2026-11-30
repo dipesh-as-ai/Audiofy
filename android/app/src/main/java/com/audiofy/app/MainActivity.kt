@@ -262,6 +262,11 @@ fun AudiofyRoot(
     val showReviewPrompt by viewModel.showReviewPrompt.collectAsStateWithLifecycle()
     val feedbackSending by viewModel.feedbackSending.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val finderInput by viewModel.finderInput.collectAsStateWithLifecycle()
+    val finderState by viewModel.finderState.collectAsStateWithLifecycle()
+    val finderVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) viewModel.findSongFromVideo(uri)
+    }
     var showWhatsNew by remember { mutableStateOf(false) }
     val openLink: (String) -> Unit = { url ->
         runCatching {
@@ -547,7 +552,15 @@ fun AudiofyRoot(
                                 onPlayTrack = viewModel::playTrack,
                                 onPlayNext = viewModel::playNext,
                                 onAddToQueue = viewModel::addToQueue,
-                                onAddToPlaylist = { trackForPlaylistDialog = it }
+                                onAddToPlaylist = { trackForPlaylistDialog = it },
+                                finderInput = finderInput,
+                                finderState = finderState,
+                                onFinderInputChange = viewModel::updateFinderInput,
+                                onFindSong = viewModel::findSongFromLink,
+                                onClearFinder = viewModel::clearFinder,
+                                onPickFinderVideo = { finderVideoPicker.launch("video/*") },
+                                onPreviewFinderCandidate = viewModel::previewFinderCandidate,
+                                onDownloadFinderCandidate = viewModel::downloadFinderCandidate
                             )
 
                             BottomTab.PLAYLISTS -> PlaylistsScreen(

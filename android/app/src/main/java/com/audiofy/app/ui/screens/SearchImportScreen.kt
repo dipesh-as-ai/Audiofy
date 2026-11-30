@@ -7,6 +7,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import com.audiofy.app.data.finder.RankedCandidate
+import com.audiofy.app.data.finder.FinderState
+import com.audiofy.app.data.finder.FinderResult
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -151,7 +157,15 @@ fun SearchImportScreen(
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
-    onAddToPlaylist: (TrackEntity) -> Unit
+    onAddToPlaylist: (TrackEntity) -> Unit,
+    finderInput: String,
+    finderState: FinderState,
+    onFinderInputChange: (String) -> Unit,
+    onFindSong: (String) -> Unit,
+    onClearFinder: () -> Unit,
+    onPickFinderVideo: () -> Unit,
+    onPreviewFinderCandidate: (FinderResult, RankedCandidate) -> Unit,
+    onDownloadFinderCandidate: (FinderResult, RankedCandidate) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     var songsCategory by rememberSaveable { mutableStateOf(OnlineCategory.ALL) }
@@ -164,6 +178,7 @@ fun SearchImportScreen(
             else onlineSearchState.query
         SearchEngineMode.YOUTUBE -> youtubeUrlInput
         SearchEngineMode.LOCAL -> localSearchQuery
+        SearchEngineMode.FINDER -> finderInput
     }
     val onQueryChange: (String) -> Unit = { text ->
         when (searchEngineMode) {
@@ -173,6 +188,7 @@ fun SearchImportScreen(
             }
             SearchEngineMode.YOUTUBE -> onYouTubeQueryChange(text)
             SearchEngineMode.LOCAL -> onLocalSearchQueryChange(text)
+            SearchEngineMode.FINDER -> onFinderInputChange(text)
         }
     }
     val onSubmit: (String) -> Unit = { text ->
@@ -180,6 +196,7 @@ fun SearchImportScreen(
             SearchEngineMode.SPOTIFY -> onPerformOnlineSearch(text)
             SearchEngineMode.YOUTUBE -> onSubmitYouTubeSearchOrLink(text)
             SearchEngineMode.LOCAL -> Unit // filters as you type
+            SearchEngineMode.FINDER -> onFindSong(text)
         }
     }
     val onClear: () -> Unit = {
@@ -191,6 +208,7 @@ fun SearchImportScreen(
             }
             SearchEngineMode.YOUTUBE -> onClearYouTubeSearch()
             SearchEngineMode.LOCAL -> onLocalSearchQueryChange("")
+            SearchEngineMode.FINDER -> onClearFinder()
         }
     }
     val onPaste: (() -> Unit)? = if (searchEngineMode == SearchEngineMode.LOCAL) {
@@ -223,6 +241,7 @@ fun SearchImportScreen(
                         SearchEngineMode.SPOTIFY -> "Song, artist or playlist link"
                         SearchEngineMode.YOUTUBE -> "Search YouTube or paste a link"
                         SearchEngineMode.LOCAL -> "Songs, artists or albums on this phone"
+                        SearchEngineMode.FINDER -> "Paste a Reel or Shorts link"
                     },
                     onValueChange = onQueryChange,
                     onSubmit = { onSubmit(query) },
@@ -234,6 +253,7 @@ fun SearchImportScreen(
                         SearchEngineMode.SPOTIFY -> "Songs, albums and playlists. Paste a playlist link to import it."
                         SearchEngineMode.YOUTUBE -> "Covers, remixes and live versions. Paste a video or playlist link."
                         SearchEngineMode.LOCAL -> "Everything on your phone and in your downloads."
+                        SearchEngineMode.FINDER -> "Finds the exact song used in a reel, then gets that same version."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
@@ -386,6 +406,14 @@ fun SearchImportScreen(
                     }
                 }
             }
+
+            SearchEngineMode.FINDER -> songFinderItems(
+                state = finderState,
+                onFind = { onFindSong(finderInput) },
+                onPickVideo = onPickFinderVideo,
+                onPreview = onPreviewFinderCandidate,
+                onDownload = onDownloadFinderCandidate
+            )
         }
     }
 }
@@ -402,6 +430,7 @@ private fun SearchModeSelector(
             .clip(RoundedCornerShape(14.dp))
             .background(ObsidianSurface)
             .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+            .horizontalScroll(rememberScrollState())
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -419,7 +448,7 @@ private fun SearchModeSelector(
             )
             Box(
                 modifier = Modifier
-                    .weight(1f)
+                    .widthIn(min = 76.dp)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(10.dp))
                     .background(container)
@@ -437,7 +466,7 @@ private fun SearchModeSelector(
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 6.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 )
             }
         }
