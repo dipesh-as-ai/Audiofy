@@ -839,6 +839,13 @@ class AudiofyViewModel @Inject constructor(
         }
     }
 
+    private val _librarySort = MutableStateFlow(preferences.librarySort)
+    val librarySort: StateFlow<String> = _librarySort.asStateFlow()
+    private val _libraryGrid = MutableStateFlow(preferences.libraryGrid)
+    val libraryGrid: StateFlow<Boolean> = _libraryGrid.asStateFlow()
+    fun setLibrarySort(id: String) { preferences.librarySort = id; _librarySort.value = id }
+    fun setLibraryGrid(grid: Boolean) { preferences.libraryGrid = grid; _libraryGrid.value = grid }
+
     val themeId: StateFlow<String> = preferences.themeId
     fun setThemeId(id: String) = preferences.setThemeId(id)
 

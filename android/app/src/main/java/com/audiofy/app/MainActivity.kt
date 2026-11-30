@@ -76,10 +76,11 @@ import com.audiofy.app.ui.screens.LibraryScreen
 import com.audiofy.app.ui.screens.NowPlayingScreen
 import com.audiofy.app.ui.screens.PlaylistDetailScreen
 import com.audiofy.app.ui.screens.SearchImportScreen
+import com.audiofy.app.ui.screens.YourLibraryScreen
+import com.audiofy.app.ui.screens.LibrarySort
 import com.audiofy.app.ui.screens.SettingsScreen
 import com.audiofy.app.ui.screens.SpotifyWebExplorerOverlay
 import com.audiofy.app.ui.screens.YouTubeExtractorBottomSheet
-import com.audiofy.app.ui.screens.PlaylistsScreen
 import com.audiofy.app.ui.components.CrashReportDialog
 import com.audiofy.app.ui.components.FeedbackSheet
 import com.audiofy.app.ui.components.ReviewPromptCard
@@ -262,6 +263,8 @@ fun AudiofyRoot(
     val showReviewPrompt by viewModel.showReviewPrompt.collectAsStateWithLifecycle()
     val feedbackSending by viewModel.feedbackSending.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val librarySort by viewModel.librarySort.collectAsStateWithLifecycle()
+    val libraryGrid by viewModel.libraryGrid.collectAsStateWithLifecycle()
     val finderInput by viewModel.finderInput.collectAsStateWithLifecycle()
     val finderState by viewModel.finderState.collectAsStateWithLifecycle()
     val finderVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -400,7 +403,8 @@ fun AudiofyRoot(
                             durationMsFlow = viewModel.playbackDurationMs,
                             onExpand = { nowPlayingExpanded = true },
                             onTogglePlayPause = viewModel::togglePlayPause,
-                            onDownloadPreview = viewModel::downloadCurrentPreview
+                            onDownloadPreview = viewModel::downloadCurrentPreview,
+                            onAddToPlaylist = { trackForPlaylistDialog = currentTrack }
                         )
                     }
 
@@ -410,7 +414,6 @@ fun AudiofyRoot(
                                 BottomTab.HOME -> Icons.Rounded.Home
                                 BottomTab.EXPLORE -> Icons.Rounded.Explore
                                 BottomTab.SEARCH -> Icons.Rounded.Search
-                                BottomTab.PLAYLISTS -> Icons.AutoMirrored.Rounded.QueueMusic
                                 BottomTab.LIBRARY -> Icons.Rounded.LibraryMusic
                             }
                             NavigationBarItem(
@@ -563,41 +566,23 @@ fun AudiofyRoot(
                                 onDownloadFinderCandidate = viewModel::downloadFinderCandidate
                             )
 
-                            BottomTab.PLAYLISTS -> PlaylistsScreen(
+                            BottomTab.LIBRARY -> YourLibraryScreen(
                                 playlists = allPlaylists,
-                                onCreatePlaylist = { showCreatePlaylistDialog = true },
-                                onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) },
-                                onPlayPlaylist = viewModel::playPlaylist
-                            )
-
-                            BottomTab.LIBRARY -> LibraryScreen(
-                                activeFilter = libraryFilter,
-                                onFilterChange = viewModel::setLibraryFilter,
-                                sortOrder = sortOrder,
-                                onSortOrderChange = viewModel::setSortOrder,
-                                allTracks = allTracks,
-                                downloadedTracks = downloadedTracks,
-                                localTracks = localTracks,
-                                playlists = allPlaylists,
-                                importedPlaylists = importedPlaylists,
                                 artists = artists,
                                 albums = albums,
                                 folders = folders,
-                                activeDownloads = activeDownloads,
-                                currentPlayingTrackId = playbackState.currentTrack?.trackId,
-                                onPlayTrack = viewModel::playTrack,
-                                onPlayQueue = { list, shuffle -> viewModel.playQueue(list, 0, shuffle) },
-                                onPlayNext = viewModel::playNext,
-                                onAddToQueue = viewModel::addToQueue,
-                                onAddToPlaylist = { trackForPlaylistDialog = it },
-                                onDeleteTracks = viewModel::deleteTracks,
-                                onShareTrack = viewModel::shareTrack,
-                                onCreatePlaylistClick = { showCreatePlaylistDialog = true },
-                                onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) },
-                                onOpenArtist = { navState.navigateInActiveTab(AppDestination.CollectionDetail("artist", it, it)) },
-                                onOpenAlbum = { navState.navigateInActiveTab(AppDestination.CollectionDetail("album", it, it)) },
-                                onOpenFolder = { path, name -> navState.navigateInActiveTab(AppDestination.CollectionDetail("folder", path, name)) },
-                                onOpenDownloadsScreen = { navState.navigateInActiveTab(AppDestination.Downloads) }
+                                allTracks = allTracks,
+                                downloadedCount = downloadedTracks.size,
+                                localCount = localTracks.size,
+                                sort = LibrarySort.byId(librarySort),
+                                isGrid = libraryGrid,
+                                onSortChange = { viewModel.setLibrarySort(it.id) },
+                                onGridChange = viewModel::setLibraryGrid,
+                                onCreatePlaylist = { showCreatePlaylistDialog = true },
+                                onOpenCollection = { type, value, label ->
+                                    navState.navigateInActiveTab(AppDestination.CollectionDetail(type, value, label))
+                                },
+                                onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) }
                             )
                         }
 
@@ -641,13 +626,19 @@ fun AudiofyRoot(
                                 when (activeDest.type) {
                                     "artist" -> viewModel.observeTracksForArtist(activeDest.value)
                                     "album" -> viewModel.observeTracksForAlbum(activeDest.value)
+                                    "downloads" -> viewModel.sortedDownloadedTracks
+                                    "local" -> viewModel.sortedLocalTracks
+                                    "all" -> viewModel.sortedAllTracks
                                     else -> viewModel.observeTracksForFolder(activeDest.value)
                                 }
                             }
                             val tracks by flow.collectAsStateWithLifecycle(initialValue = emptyList())
                             CollectionDetailScreen(
                                 title = activeDest.label,
-                                subtitle = "${activeDest.type.replaceFirstChar { it.uppercase() }} • ${tracks.size} songs",
+                                subtitle = when (activeDest.type) {
+                                    "downloads", "local", "all" -> "Collection • ${tracks.size} songs"
+                                    else -> "${activeDest.type.replaceFirstChar { it.uppercase() }} • ${tracks.size} songs"
+                                },
                                 tracks = tracks,
                                 currentPlayingTrackId = playbackState.currentTrack?.trackId,
                                 onBack = { navState.popCurrentScreen() },

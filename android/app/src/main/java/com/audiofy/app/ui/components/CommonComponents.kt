@@ -2,6 +2,10 @@ package com.audiofy.app.ui.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import com.audiofy.app.ui.theme.LocalAudiofyPalette
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -384,23 +388,26 @@ fun MiniPlayerBar(
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onDownloadPreview: () -> Unit,
+    onAddToPlaylist: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
     val durationMs by durationMsFlow.collectAsStateWithLifecycle()
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    // Card tinted with the cover's dominant colour, toned so text stays readable in every theme
+    val palette = LocalAudiofyPalette.current
+    val tint by animateColorAsState(
+        targetValue = rememberArtworkTint(track.artworkUri, palette.surfaceElevated, palette.isLight),
+        animationSpec = tween(400),
+        label = "miniTint"
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(GradientMid, ObsidianSurfaceElevated)
-                )
-            )
-            .border(1.dp, PurplePrimary.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint)
             .clickable(onClick = onExpand)
     ) {
         Row(
@@ -447,6 +454,11 @@ fun MiniPlayerBar(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (!isPreviewMode) {
+                IconButton(onClick = onAddToPlaylist) {
+                    Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Add to playlist", tint = TextPrimary)
+                }
+            }
             if (isPreviewMode) {
                 when {
                     isPreviewDownloaded -> {
@@ -472,25 +484,19 @@ fun MiniPlayerBar(
                     }
                 }
             }
-            IconButton(
-                onClick = onTogglePlayPause,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(PurplePrimary)
-            ) {
+            IconButton(onClick = onTogglePlayPause) {
                 if (isResolvingPreview) {
                     CircularProgressIndicator(
-                        color = OnAccent,
-                        modifier = Modifier.size(18.dp),
+                        color = TextPrimary,
+                        modifier = Modifier.size(20.dp),
                         strokeWidth = 2.dp
                     )
                 } else {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = OnAccent,
-                        modifier = Modifier.size(22.dp)
+                        tint = TextPrimary,
+                        modifier = Modifier.size(30.dp)
                     )
                 }
             }
@@ -498,11 +504,14 @@ fun MiniPlayerBar(
         LinearProgressIndicator(
             progress = { progress },
             modifier = Modifier
+                .padding(horizontal = 10.dp)
                 .fillMaxWidth()
-                .height(2.5.dp),
-            color = PurpleGlow,
-            trackColor = ObsidianBorder
+                .height(2.dp)
+                .clip(RoundedCornerShape(1.dp)),
+            color = TextPrimary,
+            trackColor = TextPrimary.copy(alpha = 0.22f)
         )
+        Spacer(Modifier.height(2.dp))
     }
 }
 
@@ -636,3 +645,30 @@ fun formatTimeMs(ms: Long): String {
     val remSec = sec % 60L
     return String.format(Locale.US, "%d:%02d", min, remSec)
 }
+
+/** Dominant colour of a cover, toned toward black (dark themes) or white (light themes) for readable text. */
+@Composable
+fun rememberArtworkTint(uri: String?, fallback: androidx.compose.ui.graphics.Color, isLight: Boolean): androidx.compose.ui.graphics.Color {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var color by remember(uri, isLight) { mutableStateOf(fallback) }
+    androidx.compose.runtime.LaunchedEffect(uri, isLight) {
+        if (uri.isNullOrBlank()) {
+            color = fallback
+            return@LaunchedEffect
+        }
+        val bitmap = runCatching {
+            val request = coil.request.ImageRequest.Builder(context).data(uri).allowHardware(false).size(96).build()
+            (coil.Coil.imageLoader(context).execute(request) as? coil.request.SuccessResult)?.drawable
+                ?.let { (it as? android.graphics.drawable.BitmapDrawable)?.bitmap }
+        }.getOrNull() ?: return@LaunchedEffect
+        val swatch = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            androidx.palette.graphics.Palette.from(bitmap).generate().let { it.vibrantSwatch ?: it.dominantSwatch ?: it.mutedSwatch }
+        }
+        color = swatch?.let { toneForTheme(androidx.compose.ui.graphics.Color(it.rgb), isLight) } ?: fallback
+    }
+    return color
+}
+
+fun toneForTheme(c: androidx.compose.ui.graphics.Color, isLight: Boolean): androidx.compose.ui.graphics.Color =
+    if (isLight) androidx.compose.ui.graphics.lerp(c, androidx.compose.ui.graphics.Color.White, 0.72f)
+    else androidx.compose.ui.graphics.lerp(c, androidx.compose.ui.graphics.Color.Black, 0.55f)

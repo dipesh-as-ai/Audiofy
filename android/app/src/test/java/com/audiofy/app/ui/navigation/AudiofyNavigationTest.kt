@@ -82,29 +82,28 @@ class AudiofyNavigationTest {
     }
 
     @Test
-    fun `playlists tab keeps its own stack and survives save-restore`() {
+    fun `library tab keeps its own stack and survives save-restore`() {
         val navState = AudiofyNavState()
-        navState.selectTab(BottomTab.PLAYLISTS)
+        navState.selectTab(BottomTab.LIBRARY)
         navState.navigateInActiveTab(AppDestination.PlaylistDetail("pl_42"))
 
         val restored = AudiofyNavState.restoreFromState(navState.serializeState())
-        assertEquals(BottomTab.PLAYLISTS, restored.selectedTab)
+        assertEquals(BottomTab.LIBRARY, restored.selectedTab)
         assertEquals(AppDestination.PlaylistDetail("pl_42"), restored.currentDestination)
         assertTrue(restored.handleSystemBack())
-        assertEquals(AppDestination.TabRoot(BottomTab.PLAYLISTS), restored.currentDestination)
+        assertEquals(AppDestination.TabRoot(BottomTab.LIBRARY), restored.currentDestination)
     }
 
     @Test
-    fun `state saved before the playlists tab existed still restores`() {
+    fun `state saved while the old playlists tab existed still restores`() {
         val legacy = listOf(
-            "tabs:HOME,SEARCH",
+            "tabs:HOME,PLAYLISTS",
             "stack:HOME:root|HOME",
-            "stack:EXPLORE:root|EXPLORE",
-            "stack:SEARCH:root|SEARCH",
+            "stack:PLAYLISTS:root|PLAYLISTS;playlist|pl_1",
             "stack:LIBRARY:root|LIBRARY"
         )
         val restored = AudiofyNavState.restoreFromState(legacy)
-        assertEquals(BottomTab.SEARCH, restored.selectedTab)
-        assertEquals(listOf(AppDestination.TabRoot(BottomTab.PLAYLISTS)), restored.stackFor(BottomTab.PLAYLISTS))
+        assertEquals(BottomTab.HOME, restored.selectedTab)
+        assertEquals(listOf(AppDestination.TabRoot(BottomTab.LIBRARY)), restored.stackFor(BottomTab.LIBRARY))
     }
 }

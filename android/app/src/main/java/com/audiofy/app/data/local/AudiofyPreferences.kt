@@ -68,6 +68,14 @@ class AudiofyPreferences @Inject constructor(
         .putLong(KEY_REVIEW_DISMISSED_AT, System.currentTimeMillis())
         .apply()
 
+    // ---- Library layout ----
+    var librarySort: String
+        get() = prefs.getString(KEY_LIBRARY_SORT, "recents") ?: "recents"
+        set(value) = prefs.edit().putString(KEY_LIBRARY_SORT, value).apply()
+    var libraryGrid: Boolean
+        get() = prefs.getBoolean(KEY_LIBRARY_GRID, false)
+        set(value) = prefs.edit().putBoolean(KEY_LIBRARY_GRID, value).apply()
+
     fun setMinDurationSeconds(seconds: Int) {
         val clamped = seconds.coerceIn(0, 120)
         prefs.edit().putInt(KEY_MIN_DURATION_SEC, clamped).apply()
@@ -90,6 +98,8 @@ class AudiofyPreferences @Inject constructor(
         private const val KEY_EXCLUDE_VOICE = "exclude_voice"
         private const val KEY_MAX_WORKERS = "max_workers"
         private const val KEY_THEME = "theme_id"
+        private const val KEY_LIBRARY_SORT = "library_sort"
+        private const val KEY_LIBRARY_GRID = "library_grid"
         private const val KEY_FIRST_OPEN = "first_open_at"
         private const val KEY_SONGS_PLAYED = "songs_played"
         private const val KEY_REVIEW_DISMISSALS = "review_dismissals"
