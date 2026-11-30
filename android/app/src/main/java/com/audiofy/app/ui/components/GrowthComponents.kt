@@ -357,24 +357,49 @@ internal fun releaseNoteLines(markdown: String): List<NoteLine> {
 
 /** Android needs "Install unknown apps" allowed for Audiofy once before it can update itself. */
 @Composable
-fun InstallPermissionDialog(onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
+fun InstallPermissionDialog(onOpenSettings: () -> Unit, onUseBrowser: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ObsidianSurface,
-        title = { Text("One-time permission") },
+        title = { Text("Let Audiofy install its own updates?") },
         text = {
-            Text(
-                "To install updates inside the app, Android needs you to allow Audiofy to install apps. " +
-                    "Turn on \"Allow from this source\", come back, and tap Update again.",
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Android asks this once for any app that updates itself outside the Play Store. " +
+                        "The switch is called \"Allow from this source\".",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text("What it allows", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                Text(
+                    "•  Audiofy can install new versions of Audiofy, and only after you tap Update.\n" +
+                        "•  Every update is checked first: it must be signed with Audiofy's own key and match the " +
+                        "checksum published on GitHub. Anything else is blocked.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Text("What it doesn't do", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                Text(
+                    "•  It gives no access to your photos, contacts, messages or other apps.\n" +
+                        "•  It never installs anything without asking you. Android always shows its own Install screen.\n" +
+                        "•  You can turn it off any time in Settings → Apps → Audiofy → Install unknown apps.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Text(
+                    "Prefer not to? Use your browser to download the update instead. Nothing changes in Audiofy's permissions.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PurpleSoft
+                )
+            }
         },
         confirmButton = {
             Button(onClick = onOpenSettings, colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)) {
-                Text("Open settings", color = OnAccent, fontWeight = FontWeight.Bold)
+                Text("Allow", color = OnAccent, fontWeight = FontWeight.Bold)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Not now", color = TextSecondary) } }
+        dismissButton = {
+            TextButton(onClick = onUseBrowser) { Text("Use browser instead", color = TextSecondary) }
+        }
     )
 }
 

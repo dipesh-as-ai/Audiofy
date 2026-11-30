@@ -801,6 +801,7 @@ fun AudiofyRoot(
     if (updateState is UpdateState.NeedsPermission) {
         InstallPermissionDialog(
             onOpenSettings = viewModel::openInstallPermissionSettings,
+            onUseBrowser = viewModel::updateViaBrowser,
             onDismiss = viewModel::clearUpdateError
         )
     }

@@ -439,6 +439,12 @@ class AudiofyViewModel @Inject constructor(
 
     fun clearUpdateError() = updateInstaller.reset()
 
+    /** Downloads the update in the browser instead: no extra permission for Audiofy. */
+    fun updateViaBrowser() {
+        updateInstaller.reset()
+        _availableUpdate.value?.let { _openUrl.tryEmit(it.downloadUrl) }
+    }
+
     fun dismissUpdate() {
         _availableUpdate.value?.let { preferences.dismissedUpdateVersion = it.version }
         _availableUpdate.value = null
