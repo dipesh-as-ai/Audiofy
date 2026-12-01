@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MusicOff
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Button
@@ -28,8 +30,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.audiofy.app.data.finder.FinderResult
 import com.audiofy.app.data.finder.FinderState
 import com.audiofy.app.data.finder.RankedCandidate
+import com.audiofy.app.data.model.OnlineSearchItem
 import com.audiofy.app.ui.components.ArtworkImage
 import com.audiofy.app.ui.components.formatTimeMs
 import com.audiofy.app.ui.theme.ObsidianBorder
@@ -60,7 +72,10 @@ internal fun LazyListScope.songFinderItems(
     onFind: () -> Unit,
     onPickVideo: () -> Unit,
     onPreview: (FinderResult, RankedCandidate) -> Unit,
-    onDownload: (FinderResult, RankedCandidate) -> Unit
+    onDownload: (FinderResult, RankedCandidate) -> Unit,
+    onPreviewSuggestion: (OnlineSearchItem) -> Unit,
+    onDownloadSuggestion: (OnlineSearchItem) -> Unit,
+    onSearchWords: (String) -> Unit
 ) {
     item(key = "finder_actions") {
         Row(
@@ -148,9 +163,80 @@ internal fun LazyListScope.songFinderItems(
                     )
                 }
                 items(state.result.alternatives, key = { "alt_${it.item.id}" }) { cand ->
-                    CandidateRow(cand, onPreview = { onPreview(state.result, cand) }, onDownload = { onDownload(state.result, cand) })
+                    CandidateRow(cand.item, onPreview = { onPreview(state.result, cand) }, onDownload = { onDownload(state.result, cand) })
                 }
             }
+        }
+
+        is FinderState.NoMatch -> {
+            item(key = "finder_nomatch") { NoMatchCard(state.result.message, onSearchWords) }
+            if (state.result.suggestions.isNotEmpty()) {
+                item(key = "finder_sugg_header") {
+                    Text(
+                        "Possible songs from the caption (not verified)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = PurpleSoft,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 2.dp)
+                    )
+                }
+                items(state.result.suggestions, key = { "sugg_${it.id}" }) { item ->
+                    CandidateRow(item, onPreview = { onPreviewSuggestion(item) }, onDownload = { onDownloadSuggestion(item) })
+                }
+            }
+        }
+    }
+}
+
+/** Honest "no released song" result with a box to search by the words the user heard. */
+@Composable
+private fun NoMatchCard(message: String, onSearchWords: (String) -> Unit) {
+    var words by rememberSaveable { mutableStateOf("") }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(ObsidianSurfaceElevated)
+            .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.MusicOff, null, tint = PurpleSoft, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("No released song found", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(message, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        Spacer(Modifier.height(12.dp))
+        Text("Know a few words of it?", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = words,
+            onValueChange = { words = it },
+            placeholder = { Text("Type words you heard or the song name", color = TextSecondary) },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { if (words.isNotBlank()) onSearchWords(words) }),
+            modifier = Modifier.fillMaxWidth(),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = PurpleGlow,
+                unfocusedBorderColor = ObsidianBorder,
+                focusedTextColor = TextPrimary,
+                unfocusedTextColor = TextPrimary,
+                cursorColor = PurpleGlow
+            )
+        )
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = { onSearchWords(words) },
+            enabled = words.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+        ) {
+            Icon(Icons.Rounded.Search, null, tint = OnAccent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Search YouTube", color = OnAccent, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -193,6 +279,10 @@ private fun IdentifiedSongCard(
         }
         Spacer(Modifier.height(8.dp))
         Text(result.source.label, style = MaterialTheme.typography.bodySmall, color = PurpleSoft)
+        result.note?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
 
         val best = result.best
         if (best == null) {
@@ -238,19 +328,19 @@ private fun IdentifiedSongCard(
 }
 
 @Composable
-private fun CandidateRow(cand: RankedCandidate, onPreview: () -> Unit, onDownload: () -> Unit) {
+private fun CandidateRow(item: OnlineSearchItem, onPreview: () -> Unit, onDownload: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ArtworkImage(uri = cand.item.coverUrl.ifBlank { null }, contentDescription = cand.item.title, modifier = Modifier.size(48.dp), cornerRadius = 8.dp)
+        ArtworkImage(uri = item.coverUrl.ifBlank { null }, contentDescription = item.title, modifier = Modifier.size(48.dp), cornerRadius = 8.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(cand.item.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                cand.item.subtitle + if (cand.item.durationMs > 0) " • ${formatTimeMs(cand.item.durationMs)}" else "",
+                item.subtitle + if (item.durationMs > 0) " • ${formatTimeMs(item.durationMs)}" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 maxLines = 1,

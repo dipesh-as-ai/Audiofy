@@ -14,9 +14,10 @@ import com.audiofy.app.data.importer.SpotifyExportFileParser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.audiofy.app.data.importer.YouTubeAudioResolver
 import com.audiofy.app.data.share.SharedCollection
+import com.audiofy.app.data.finder.FinderNoMatch
+import com.audiofy.app.data.finder.FinderOutcome
 import com.audiofy.app.data.finder.FinderResult
 import com.audiofy.app.data.finder.FinderState
-import com.audiofy.app.data.finder.PlatformCredits
 import com.audiofy.app.data.finder.RankedCandidate
 import com.audiofy.app.data.finder.SongFinder
 import com.audiofy.app.data.share.SharedSong
@@ -187,12 +188,15 @@ class AudiofyViewModel @Inject constructor(
         runFinder { onStage -> songFinder.findFromVideo(uri, onStage) }
     }
 
-    private fun runFinder(block: suspend ((String) -> Unit) -> FinderResult) {
+    private fun runFinder(block: suspend ((String) -> Unit) -> FinderOutcome) {
         finderJob?.cancel()
         finderJob = viewModelScope.launch {
             _finderState.value = FinderState.Working("Starting…")
             _finderState.value = try {
-                FinderState.Found(block { stage -> _finderState.value = FinderState.Working(stage) })
+                when (val outcome = block { stage -> _finderState.value = FinderState.Working(stage) }) {
+                    is FinderResult -> FinderState.Found(outcome)
+                    is FinderNoMatch -> FinderState.NoMatch(outcome)
+                }
             } catch (c: kotlinx.coroutines.CancellationException) {
                 throw c
             } catch (e: SongFinder.FinderException) {
@@ -221,6 +225,27 @@ class AudiofyViewModel @Inject constructor(
     }
 
     fun downloadFinderCandidate(result: FinderResult, cand: RankedCandidate) = downloadOnlineTrack(finderItem(result, cand))
+
+    /** "Possible songs from the caption" (not verified): play / save them as they are. */
+    fun previewFinderSuggestion(item: OnlineSearchItem) {
+        previewOnlineSong(
+            PreviewTrackRequest(
+                id = item.id, title = item.title, artist = item.subtitle, album = "Preview",
+                coverUrl = item.coverUrl, durationMs = item.durationMs, sourceUrl = item.sourceUrl
+            )
+        )
+    }
+
+    fun downloadFinderSuggestion(item: OnlineSearchItem) = downloadOnlineTrack(item)
+
+    /** "Type words you heard": hands the words to YouTube search. */
+    fun searchWordsHeard(words: String) {
+        val query = words.trim()
+        if (query.isBlank()) return
+        _searchEngineMode.value = SearchEngineMode.YOUTUBE
+        _youtubeUrlInput.value = query
+        submitYouTubeSearchOrLink(query)
+    }
 
 
     private val _uiMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -536,7 +561,7 @@ class AudiofyViewModel @Inject constructor(
         }
         // Reels and Shorts go to Song finder: the user wants the song *in* the clip
         val clip = Regex("""https?://\S+""").find(sharedText)?.value
-        if (clip != null && (PlatformCredits.instagramShortcode(clip) != null || clip.contains("/shorts/"))) {
+        if (clip != null && (clip.contains("/shorts/") || (clip.contains("instagram.com") && songFinder.isSupportedLink(clip)))) {
             _searchEngineMode.value = SearchEngineMode.FINDER
             findSongFromLink(clip)
             return

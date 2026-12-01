@@ -1,6 +1,7 @@
 package com.audiofy.app.data.finder
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -62,11 +63,24 @@ class ShazamClient @Inject constructor(
             .header("User-Agent", "Dalvik/2.1.0 (Linux; U; Android 14; Pixel 8 Build/AP2A.240805.005)")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("Recognition service returned ${resp.code}")
-            parseMatch(json.parseToJsonElement(resp.body?.string().orEmpty()))
+        // One polite retry when the service says "too many requests", then give up with a clear error.
+        repeat(2) { attempt ->
+            val waitMs = httpClient.newCall(req).execute().use { resp ->
+                if (resp.code == 429) {
+                    if (attempt == 1) throw ServiceBusyException()
+                    (resp.header("Retry-After")?.trim()?.toLongOrNull()?.times(1000) ?: 2000L).coerceIn(1000L, 5000L)
+                } else {
+                    if (!resp.isSuccessful) throw IllegalStateException("Recognition service returned ${resp.code}")
+                    return@withContext parseMatch(json.parseToJsonElement(resp.body?.string().orEmpty()))
+                }
+            }
+            delay(waitMs)
         }
+        throw ServiceBusyException()
     }
+
+    /** The recognition service is rate-limiting us (HTTP 429) even after a retry. */
+    class ServiceBusyException : Exception("Recognition service is busy")
 
     companion object {
         /** Pulls title, artist, album, year, cover, ISRC and the suggested video out of a match response. */

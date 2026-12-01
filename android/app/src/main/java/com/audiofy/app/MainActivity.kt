@@ -563,7 +563,10 @@ fun AudiofyRoot(
                                 onClearFinder = viewModel::clearFinder,
                                 onPickFinderVideo = { finderVideoPicker.launch("video/*") },
                                 onPreviewFinderCandidate = viewModel::previewFinderCandidate,
-                                onDownloadFinderCandidate = viewModel::downloadFinderCandidate
+                                onDownloadFinderCandidate = viewModel::downloadFinderCandidate,
+                                onPreviewFinderSuggestion = viewModel::previewFinderSuggestion,
+                                onDownloadFinderSuggestion = viewModel::downloadFinderSuggestion,
+                                onSearchWordsHeard = viewModel::searchWordsHeard
                             )
 
                             BottomTab.LIBRARY -> YourLibraryScreen(

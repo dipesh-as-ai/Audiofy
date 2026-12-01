@@ -185,31 +185,135 @@ object PlatformCredits {
         return IdentifiedSong(title = song, artist = rows["artist"].orEmpty(), album = rows["album"].orEmpty())
     }
 
-    data class InstagramReel(val credit: IdentifiedSong?, val videoUrl: String?)
+    /**
+     * What the reel's embed page tells us.
+     * [credit] is set only for a real, credited song; [originalAudio] is true when Instagram itself says
+     * the reel uses the creator's own sound.
+     */
+    data class InstagramReel(
+        val credit: IdentifiedSong?,
+        val videoUrl: String?,
+        val caption: String = "",
+        val originalAudio: Boolean = false
+    )
 
-    private val IG_ATTRIBUTION = Regex(""""clips_music_attribution_info"\s*:\s*(\{[^{}]*\})""")
-    private val IG_VIDEO_URL = Regex(""""video_url"\s*:\s*"((?:[^"\\]|\\.)+)"""")
+    // The embed page nests JSON inside JS strings, so keys/values may be escaped 1–3 levels deep.
+    private val IG_ATTRIBUTION = Regex("""clips_music_attribution_info[\\"]*\s*:\s*(\{.*?\})""")
+    private val IG_VIDEO_URL = Regex("""video_url[\\"]*\s*:\s*[\\"]*(https[^"]*?)\\*"""")
+    private val IG_CAPTION = Regex("""<div class="Caption"[^>]*>(.*?)<div class="CaptionComments"""", RegexOption.DOT_MATCHES_ALL)
+    private val IG_CAPTION_SHORT = Regex("""<div class="Caption"[^>]*>(.*?)</div>""", RegexOption.DOT_MATCHES_ALL)
+    private val IG_USERNAME = Regex("""<a class="CaptionUsername"[^>]*>.*?</a>""", RegexOption.DOT_MATCHES_ALL)
 
-    /** Instagram public embed page HTML → credited song + direct video URL (both best effort). */
+    /** Instagram public embed page HTML → credited song, direct video URL and caption (all best effort). */
     fun parseInstagramEmbed(html: String): InstagramReel {
-        val unescaped = html.replace("\\\"", "\"").replace("\\\\/", "/").replace("\\/", "/")
-        val attr = IG_ATTRIBUTION.find(html)?.groupValues?.get(1) ?: IG_ATTRIBUTION.find(unescaped)?.groupValues?.get(1)
-        val credit = attr?.let { obj ->
-            fun field(name: String) = Regex(""""$name"\s*:\s*"((?:[^"\\]|\\.)*)"""").find(obj)?.groupValues?.get(1)?.let(::unescapeJson)
-            val usesOriginal = Regex(""""uses_original_audio"\s*:\s*true""").containsMatchIn(obj)
+        var originalAudio = false
+        val credit = IG_ATTRIBUTION.find(html)?.groupValues?.get(1)?.let { raw ->
+            val obj = deepUnescape(raw)
+            fun field(name: String) = Regex(""""$name"\s*:\s*"((?:[^"\\]|\\.)*)"""").find(obj)?.groupValues?.get(1)?.let(::deepUnescape)
             val song = field("song_name")
             val artist = field("artist_name")
-            if (song.isNullOrBlank() || usesOriginal || ORIGINAL_AUDIO.containsMatchIn(song)) null
-            else IdentifiedSong(title = song, artist = artist.orEmpty())
+            originalAudio = Regex(""""uses_original_audio"\s*:\s*true""").containsMatchIn(obj) ||
+                (song != null && ORIGINAL_AUDIO.containsMatchIn(song))
+            if (song.isNullOrBlank() || originalAudio) null else IdentifiedSong(title = song, artist = artist.orEmpty())
         }
-        val video = (IG_VIDEO_URL.find(html) ?: IG_VIDEO_URL.find(unescaped))?.groupValues?.get(1)?.let(::unescapeJson)
-        return InstagramReel(credit, video?.takeIf { it.startsWith("http") })
+        val video = IG_VIDEO_URL.find(html)?.groupValues?.get(1)?.let(::deepUnescape)
+        val caption = (IG_CAPTION.find(html) ?: IG_CAPTION_SHORT.find(html))?.groupValues?.get(1)?.let { inner ->
+            decodeHtml(
+                inner.replace(IG_USERNAME, " ")
+                    .replace(Regex("""<br\s*/?>"""), "\n")
+                    .replace(Regex("""<[^>]+>"""), " ")
+            ).replace(Regex("""[ \t]+"""), " ").trim()
+        }.orEmpty()
+        return InstagramReel(credit, video?.takeIf { it.startsWith("http") }, caption, originalAudio)
     }
 
     fun instagramShortcode(url: String): String? =
         Regex("""instagram\.com/(?:[^/]+/)?(?:reel|reels|p|tv)/([A-Za-z0-9_-]+)""").find(url)?.groupValues?.get(1)
 
-    private fun unescapeJson(s: String): String = Regex("""\\u([0-9a-fA-F]{4})""")
-        .replace(s) { it.groupValues[1].toInt(16).toChar().toString() }
-        .replace("\\/", "/").replace("\\\"", "\"").replace("\\\\", "\\")
+    /** Undoes JSON string escaping repeatedly (max 5 passes) until no backslash escapes are left. */
+    fun deepUnescape(input: String): String {
+        var s = input
+        repeat(5) {
+            if ('\\' !in s) return s
+            s = unescapeOnce(s)
+        }
+        return s
+    }
+
+    private fun unescapeOnce(s: String): String {
+        val out = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c != '\\' || i + 1 >= s.length) {
+                out.append(c); i++; continue
+            }
+            when (val n = s[i + 1]) {
+                'u' -> {
+                    val hex = s.substring(i + 2, minOf(s.length, i + 6))
+                    val code = if (hex.length == 4) hex.toIntOrNull(16) else null
+                    if (code != null) { out.append(code.toChar()); i += 6 } else { out.append(n); i += 2 }
+                }
+                'n' -> { out.append('\n'); i += 2 }
+                't' -> { out.append('\t'); i += 2 }
+                'r' -> { out.append('\r'); i += 2 }
+                else -> { out.append(n); i += 2 } // \/ \" \\ and anything else: keep the character
+            }
+        }
+        return out.toString()
+    }
+
+    private val HTML_ENTITY = Regex("""&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos|nbsp);""")
+
+    private fun decodeHtml(s: String): String = HTML_ENTITY.replace(s) { m ->
+        val e = m.groupValues[1]
+        when {
+            e.startsWith("#x") -> e.drop(2).toIntOrNull(16)?.let { String(Character.toChars(it)) } ?: m.value
+            e.startsWith("#") -> e.drop(1).toIntOrNull()?.let { String(Character.toChars(it)) } ?: m.value
+            e == "amp" -> "&"
+            e == "lt" -> "<"
+            e == "gt" -> ">"
+            e == "quot" -> "\""
+            e == "apos" -> "'"
+            e == "nbsp" -> " "
+            else -> m.value
+        }
+    }
+}
+
+/**
+ * Turns a reel caption or a Short's title into a search query for "possible songs":
+ * drops links, @mentions, emoji and generic hashtags (#reels, #viral…), keeps the words.
+ */
+object CaptionQuery {
+    private val GENERIC_TAGS = setOf(
+        "reels", "reel", "reelsinstagram", "reelitfeelit", "instareels", "instagram", "insta", "instagood", "instadaily",
+        "viral", "viralreels", "viralvideo", "viralvideos", "trending", "trendingreels", "trend", "fyp", "fy", "fypage",
+        "foryou", "foryoupage", "explore", "explorepage", "love", "music", "song", "songs", "status",
+        "whatsappstatus", "shorts", "short", "youtubeshorts", "ytshorts", "shortsvideo", "video", "videos", "like",
+        "likes", "likeforlikes", "follow", "followme", "followforfollowback", "tiktok", "edit", "edits", "aesthetic",
+        "vibes", "vibe", "lyrics", "lyric", "new", "newsong", "latest", "hd", "4k", "subscribe", "share", "comment",
+        "photography", "photooftheday", "reelkarofeelkaro", "feelkaroreelkaro", "reelsvideo", "reelsviral"
+    )
+
+    /** A short query (max 8 words) or null when nothing useful is left. */
+    fun from(text: String?): String? {
+        if (text.isNullOrBlank()) return null
+        val words = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+        val cleaned = text
+            .replace(Regex("""https?://\S+"""), " ")
+            .replace(Regex("""@[\w.]+"""), " ")
+        for (raw in cleaned.split(Regex("""\s+"""))) {
+            val isTag = raw.startsWith("#")
+            val word = raw.trimStart('#').filter { it.isLetterOrDigit() || it == '\'' || it == '-' }.trim('-', '\'')
+            if (word.isBlank()) continue
+            val key = word.lowercase()
+            if (isTag && key in GENERIC_TAGS) continue
+            if (!seen.add(key)) continue
+            words += word
+            if (words.size == 8) break
+        }
+        return words.joinToString(" ").takeIf { it.length >= 3 }
+    }
 }

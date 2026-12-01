@@ -165,7 +165,10 @@ fun SearchImportScreen(
     onClearFinder: () -> Unit,
     onPickFinderVideo: () -> Unit,
     onPreviewFinderCandidate: (FinderResult, RankedCandidate) -> Unit,
-    onDownloadFinderCandidate: (FinderResult, RankedCandidate) -> Unit
+    onDownloadFinderCandidate: (FinderResult, RankedCandidate) -> Unit,
+    onPreviewFinderSuggestion: (com.audiofy.app.data.model.OnlineSearchItem) -> Unit = {},
+    onDownloadFinderSuggestion: (com.audiofy.app.data.model.OnlineSearchItem) -> Unit = {},
+    onSearchWordsHeard: (String) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var songsCategory by rememberSaveable { mutableStateOf(OnlineCategory.ALL) }
@@ -412,7 +415,10 @@ fun SearchImportScreen(
                 onFind = { onFindSong(finderInput) },
                 onPickVideo = onPickFinderVideo,
                 onPreview = onPreviewFinderCandidate,
-                onDownload = onDownloadFinderCandidate
+                onDownload = onDownloadFinderCandidate,
+                onPreviewSuggestion = onPreviewFinderSuggestion,
+                onDownloadSuggestion = onDownloadFinderSuggestion,
+                onSearchWords = onSearchWordsHeard
             )
         }
     }

@@ -90,8 +90,58 @@ class VersionMatcherTest {
     }
 
     @Test
-    fun `fingerprint windows cover start middle and end`() {
+    fun `instagram embed with real nested escaping gives clean video url, credit and caption`() {
+        val html = javaClass.classLoader!!.getResource("instagram/embed_fixture.html")!!.readText()
+        val reel = PlatformCredits.parseInstagramEmbed(html)
+        assertEquals(
+            "https://cdn.example.net/o1/v/t16/clip.mp4?_nc_cat=106&efg=eyJ2%3D%3D&ccb=17-1&oe=6B1019F6",
+            reel.videoUrl
+        )
+        assertEquals("Test Song (Club Remix)", reel.credit?.title)
+        assertEquals("Test Artist", reel.credit?.artist)
+        assertEquals(false, reel.originalAudio)
+        assertEquals("Evening jam & friends 🎶 #kesariya #reels #viral @friend", reel.caption)
+        assertEquals("Evening jam friends kesariya", CaptionQuery.from(reel.caption))
+    }
+
+    @Test
+    fun `instagram original audio in escaped form is not a credit`() {
+        val reel = PlatformCredits.parseInstagramEmbed(
+            """x clips_music_attribution_info\":{\"artist_name\":\"g20.amg\",\"song_name\":\"Original audio\",\"uses_original_audio\":true} y"""
+        )
+        assertNull(reel.credit)
+        assertTrue(reel.originalAudio)
+        assertNull(reel.videoUrl)
+    }
+
+    @Test
+    fun `deep unescape peels several levels`() {
+        assertEquals("https://a.b/c?x=%3D", PlatformCredits.deepUnescape("""https:\\\/\\\/a.b\\\/c?x=\\u00253D"""))
+        assertEquals("plain", PlatformCredits.deepUnescape("plain"))
+    }
+
+    @Test
+    fun `caption query drops links, mentions, emoji and generic tags`() {
+        assertEquals("Kesariya Baalam live jaisalmer", CaptionQuery.from("Kesariya Baalam live 🎶🔥 @folkband #jaisalmer #reels #viral https://x.y/z"))
+        assertNull(CaptionQuery.from("#reels #viral #fyp 🔥"))
+        assertNull(CaptionQuery.from(null))
+    }
+
+    @Test
+    fun `fingerprint windows start in the middle and stay within six requests`() {
         assertEquals(listOf(0), SongFinder.windowStarts(16000 * 8))
-        assertEquals(listOf(0, 160000, 320000), SongFinder.windowStarts(16000 * 30))
+        // 30 s clip, 12 s windows: middle, start, end, then 6 s steps
+        assertEquals(listOf(144000, 0, 288000, 96000, 192000), SongFinder.windowStarts(16000 * 30))
+        val long = SongFinder.windowStarts(16000 * 60)
+        assertEquals(SongFinder.MAX_WINDOWS, long.size)
+        assertTrue(long.all { it in 0..(16000 * 48) })
+    }
+
+    @Test
+    fun `speed change scales length and keeps samples in range`() {
+        val pcm = ShortArray(16000) { (it % 200 - 100).toShort() }
+        assertEquals(18823, SongFinder.changeSpeed(pcm, 0.85).size)
+        assertEquals(13559, SongFinder.changeSpeed(pcm, 1.18).size)
+        assertEquals(pcm.toList(), SongFinder.changeSpeed(pcm, 1.0).toList())
     }
 }
