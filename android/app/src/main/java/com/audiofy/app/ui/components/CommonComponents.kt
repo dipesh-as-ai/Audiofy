@@ -1,6 +1,16 @@
 package com.audiofy.app.ui.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import com.audiofy.app.ui.glass.LocalEffects
+import com.audiofy.app.ui.glass.TagBadge
+import com.audiofy.app.ui.glass.glass
 import androidx.compose.foundation.background
 import com.audiofy.app.ui.theme.LocalAudiofyPalette
 import androidx.compose.material.icons.rounded.AddCircleOutline
@@ -65,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -144,13 +155,26 @@ fun TrackRow(
     onLongClick: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     /** Shown to the right of the ⋮ button on reorderable lists (playlists). */
-    dragHandle: (@Composable () -> Unit)? = null
+    dragHandle: (@Composable () -> Unit)? = null,
+    /** Hairline above the row, between list items (Home "Downloaded Songs"). */
+    showDivider: Boolean = false
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val palette = LocalAudiofyPalette.current
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (showDivider) Modifier.drawBehind {
+                    drawLine(
+                        palette.divider,
+                        Offset(16.dp.toPx(), 0f),
+                        Offset(size.width - 16.dp.toPx(), 0f),
+                        strokeWidth = 1f
+                    )
+                } else Modifier
+            )
             .then(
                 if (selectionMode && isSelected) {
                     Modifier.background(PurpleDeep.copy(alpha = 0.45f))
@@ -166,7 +190,7 @@ fun TrackRow(
                     Modifier.clickable(onClick = onClick)
                 }
             )
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (selectionMode) {
@@ -184,13 +208,13 @@ fun TrackRow(
                 uri = track.artworkUri,
                 contentDescription = track.title,
                 modifier = Modifier.fillMaxSize(),
-                cornerRadius = 6.dp
+                cornerRadius = 10.dp
             )
             if (isPlaying) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(Color.Black.copy(alpha = 0.55f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -218,17 +242,17 @@ fun TrackRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (track.source == TrackSource.SPOTIFY_IMPORT || track.source == TrackSource.YOUTUBE_IMPORT) {
                     Icon(
-                        imageVector = Icons.Rounded.DownloadDone,
+                        imageVector = Icons.Rounded.Download,
                         contentDescription = "Downloaded",
-                        tint = PurpleSoft,
+                        tint = TextSecondary,
                         modifier = Modifier
-                            .size(14.dp)
-                            .padding(end = 3.dp)
+                            .size(18.dp)
+                            .padding(end = 4.dp)
                     )
                 }
                 Text(
-                    text = "${track.artist} • ${formatTimeMs(track.durationMs)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "${track.artist}  •  ${formatTimeMs(track.durationMs)}",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -404,56 +428,37 @@ fun MiniPlayerBar(
     onAddToPlaylist: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
-    val durationMs by durationMsFlow.collectAsStateWithLifecycle()
-    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-    // Card tinted with the cover's dominant colour, toned so text stays readable in every theme
     val palette = LocalAudiofyPalette.current
-    val tint by animateColorAsState(
-        targetValue = rememberArtworkTint(track.artworkUri, palette.surfaceElevated, palette.isLight),
-        animationSpec = tween(400),
-        label = "miniTint"
-    )
+    val effects = LocalEffects.current
+    // Water always flows; faster while music plays
+    val shape = RoundedCornerShape(28.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(tint)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .glass(shape, water = 0.32f, seed = 41, pressable = true, motion = if (isPlaying) 1.8f else 0.7f)
+            .clip(shape)
             .clickable(onClick = onExpand)
+            .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             ArtworkImage(
                 uri = track.artworkUri,
                 contentDescription = track.title,
-                modifier = Modifier.size(42.dp),
-                cornerRadius = 6.dp
+                modifier = Modifier.size(46.dp),
+                cornerRadius = 12.dp
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isPreviewMode) {
-                        Text(
-                            text = "PREVIEW",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PurpleBadgeText,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(PurpleDeep)
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
+                        TagBadge("PREVIEW", Modifier.padding(end = 8.dp))
                     }
                     Text(
                         text = track.title,
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                         color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -461,11 +466,13 @@ fun MiniPlayerBar(
                 }
                 Text(
                     text = if (isResolvingPreview) "Loading stream preview..." else track.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PurpleBadgeText.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(8.dp))
+                MiniProgressLine(positionMsFlow, durationMsFlow)
             }
             if (!isPreviewMode) {
                 IconButton(onClick = onAddToPlaylist) {
@@ -476,13 +483,18 @@ fun MiniPlayerBar(
                 when {
                     isPreviewDownloaded -> {
                         IconButton(onClick = {}) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = "Downloaded", tint = PurpleSoft)
+                            Icon(
+                                Icons.Rounded.CheckCircle,
+                                contentDescription = "Downloaded",
+                                tint = if (palette.isLight) palette.accent else palette.textPrimary,
+                                modifier = Modifier.size(30.dp)
+                            )
                         }
                     }
                     isPreviewDownloading -> {
                         CircularProgressIndicator(
                             color = PurpleGlow,
-                            modifier = Modifier.padding(12.dp).size(20.dp),
+                            modifier = Modifier.padding(12.dp).size(22.dp),
                             strokeWidth = 2.dp
                         )
                     }
@@ -501,7 +513,7 @@ fun MiniPlayerBar(
                 if (isResolvingPreview) {
                     CircularProgressIndicator(
                         color = TextPrimary,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(22.dp),
                         strokeWidth = 2.dp
                     )
                 } else {
@@ -509,22 +521,35 @@ fun MiniPlayerBar(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
                         tint = TextPrimary,
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(34.dp)
                     )
                 }
             }
         }
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
-                .padding(horizontal = 10.dp)
-                .fillMaxWidth()
-                .height(2.dp)
-                .clip(RoundedCornerShape(1.dp)),
-            color = TextPrimary,
-            trackColor = TextPrimary.copy(alpha = 0.22f)
-        )
-        Spacer(Modifier.height(2.dp))
+    }
+}
+
+/** Thin progress line with a glowing thumb. Collects position itself so only it redraws. */
+@Composable
+private fun MiniProgressLine(positionMsFlow: StateFlow<Long>, durationMsFlow: StateFlow<Long>) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val durationMs by durationMsFlow.collectAsStateWithLifecycle()
+    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val palette = LocalAudiofyPalette.current
+    val line = if (palette.isLight) Color.White else Color.White
+    val glow = LocalEffects.current.glow
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .padding(end = 4.dp)
+            .height(10.dp)
+    ) {
+        val y = size.height / 2
+        val x = size.width * progress
+        drawLine(line.copy(alpha = 0.45f), Offset(0f, y), Offset(size.width, y), strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(line, Offset(0f, y), Offset(x, y), strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+        if (glow) drawCircle(line.copy(alpha = 0.35f), 7.dp.toPx(), Offset(x, y))
+        drawCircle(line, 4.dp.toPx(), Offset(x, y))
     }
 }
 

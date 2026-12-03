@@ -46,6 +46,15 @@ class AudiofyPreferences @Inject constructor(
         _themeId.value = id
     }
 
+    /** User asked for lighter visuals: no bubbles, glow or animated water (2.0 glass UI). */
+    private val _reduceEffects = MutableStateFlow(prefs.getBoolean(KEY_REDUCE_EFFECTS, false))
+    val reduceEffects: StateFlow<Boolean> = _reduceEffects.asStateFlow()
+
+    fun setReduceEffects(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_REDUCE_EFFECTS, enabled).apply()
+        _reduceEffects.value = enabled
+    }
+
     // ---- Growth: review prompt + update check (stored on device only) ----
     val firstOpenAt: Long
         get() = prefs.getLong(KEY_FIRST_OPEN, 0L).takeIf { it > 0L }
@@ -118,7 +127,9 @@ class AudiofyPreferences @Inject constructor(
         private const val KEY_REVIEWED = "has_reviewed"
         private const val KEY_UPDATE_CHECKED_AT = "update_checked_at"
         private const val KEY_UPDATE_DISMISSED = "update_dismissed_version"
-        const val DEFAULT_THEME = "purple_night"
+        private const val KEY_REDUCE_EFFECTS = "reduce_effects"
+        /** 2.0: Aqua Glass (light). Stored 1.x ids are mapped by AudiofyPalettes.migrateId. */
+        const val DEFAULT_THEME = "aqua_light"
         private const val LEGACY_KEY_CLIENT_ID = "spotify_client_id"
         private const val LEGACY_KEY_CLIENT_SECRET = "spotify_client_secret"
     }

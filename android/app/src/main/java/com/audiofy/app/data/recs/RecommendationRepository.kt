@@ -35,7 +35,9 @@ data class RecommendationsState(
     /** Not enough listening yet: Explore shows charts plus a "play a few songs" hint. */
     val isColdStart: Boolean = true,
     val isRefreshing: Boolean = false,
-    val hasLoaded: Boolean = false
+    val hasLoaded: Boolean = false,
+    /** Favourite artists (display names, best first); feeds Search → Popular Artists. */
+    val topArtists: List<String> = emptyList()
 )
 
 /**
@@ -183,7 +185,7 @@ class RecommendationRepository @Inject constructor(
             excludeVideoIds = ownedVideoIds
         )
         val rows = if (profile.isColdStart) emptyList() else RecommendationRanker.buildRows(scored, profile)
-        _state.update { it.copy(rows = rows, isColdStart = profile.isColdStart, hasLoaded = true) }
+        _state.update { it.copy(rows = rows, isColdStart = profile.isColdStart, hasLoaded = true, topArtists = profile.topArtists) }
     }
 
     private suspend fun radioFor(videoId: String, seedKey: String): List<RecCandidate> {

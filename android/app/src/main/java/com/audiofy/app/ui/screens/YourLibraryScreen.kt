@@ -71,6 +71,28 @@ import com.audiofy.app.ui.theme.PurplePrimary
 import com.audiofy.app.ui.theme.PurpleSoft
 import com.audiofy.app.ui.theme.TextPrimary
 import com.audiofy.app.ui.theme.TextSecondary
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import com.audiofy.app.ui.glass.ArtTile
+import com.audiofy.app.ui.glass.GlassCard
+import com.audiofy.app.ui.glass.GlassCircleButton
+import com.audiofy.app.ui.glass.GlassPill
+import com.audiofy.app.ui.glass.GlassPlayBubble
+import com.audiofy.app.ui.glass.ScreenHeader
+import com.audiofy.app.ui.glass.glass
+import com.audiofy.app.ui.theme.Aqua
 
 /** Library filter chips: playlists imported from a link/search vs. playlists the user made. */
 enum class LibraryKind(val label: String) { IMPORTED("Imported"), MINE("Made by you") }
@@ -126,7 +148,7 @@ object LibrarySorter {
 
 private data class PinnedCollection(val type: String, val title: String, val count: Int, val icon: ImageVector)
 
-/** "Your Library": pinned collections, filter chips, Recents sort, list/grid, inline search. */
+/** "Your Library": pinned collections, filter pills, Recents sort, list/grid, inline search. */
 @Composable
 fun YourLibraryScreen(
     playlists: List<PlaylistWithCount>,
@@ -137,12 +159,17 @@ fun YourLibraryScreen(
     onGridChange: (Boolean) -> Unit,
     onCreatePlaylist: () -> Unit,
     onOpenCollection: (type: String, value: String, label: String) -> Unit,
-    onOpenPlaylist: (String) -> Unit
+    onOpenPlaylist: (String) -> Unit,
+    /** Play bubble / menu on a playlist row: (playlistId, shuffle). Hidden when null. */
+    onPlayPlaylist: ((String, Boolean) -> Unit)? = null,
+    /** Play bubble / menu on "All songs": (shuffle). Hidden when null. */
+    onPlayAllSongs: ((Boolean) -> Unit)? = null
 ) {
     var kind by rememberSaveable { mutableStateOf<LibraryKind?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var sortMenu by remember { mutableStateOf(false) }
+    val palette = Aqua
 
     val entries = remember(playlists) { LibrarySorter.build(playlists) }
     val shown = remember(entries, kind, query, sort) { LibrarySorter.filterAndSort(entries, kind, query, sort) }
@@ -152,75 +179,60 @@ fun YourLibraryScreen(
     ).filter { kind == null && query.isBlank() }
 
     val open: (LibraryEntry) -> Unit = { e -> onOpenPlaylist(e.key.substringAfter(':')) }
+    val playEntry: ((LibraryEntry, Boolean) -> Unit)? = onPlayPlaylist?.let { play -> { e, shuffle -> play(e.key.substringAfter(':'), shuffle) } }
+    val playPinned: ((Boolean) -> Unit)? = onPlayAllSongs?.takeIf { allTracks.isNotEmpty() }
 
-    Column(Modifier.fillMaxSize().background(ObsidianBg)) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Your Library", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
-            IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
-                Icon(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, contentDescription = if (searching) "Close search" else "Search your library", tint = TextPrimary)
-            }
-            IconButton(onClick = onCreatePlaylist) {
-                Icon(Icons.Rounded.Add, contentDescription = "Create playlist", tint = TextPrimary)
-            }
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader(title = "Your Library", subtitle = "Your music, playlists and collections") {
+            GlassCircleButton(
+                icon = if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
+                contentDescription = if (searching) "Close search" else "Search your library",
+                onClick = { searching = !searching; if (!searching) query = "" }
+            )
+            Spacer(Modifier.width(10.dp))
+            GlassCircleButton(icon = Icons.Rounded.Add, contentDescription = "Create playlist", onClick = onCreatePlaylist)
         }
         if (searching) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search your playlists", color = TextSecondary) },
-                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = PurpleSoft) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = PurpleGlow, unfocusedBorderColor = ObsidianBorder,
-                    focusedContainerColor = ObsidianSurface, unfocusedContainerColor = ObsidianSurface,
-                    focusedTextColor = TextPrimary, unfocusedTextColor = TextPrimary, cursorColor = PurpleGlow
-                )
-            )
+            LibrarySearchField(query = query, onQueryChange = { query = it })
         }
 
-        // Filter chips
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (kind != null) item {
-                IconButton(onClick = { kind = null }, modifier = Modifier.size(36.dp).clip(CircleShape).background(ObsidianSurfaceElevated)) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Show everything", tint = TextPrimary, modifier = Modifier.size(18.dp))
-                }
-            }
-            items(LibraryKind.entries.filter { kind == null || it == kind }) { k ->
-                FilterChip(
-                    selected = kind == k,
+        // Filter pills: tap again to show everything
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            LibraryKind.entries.forEach { k ->
+                GlassPill(
+                    text = k.label,
                     onClick = { kind = if (kind == k) null else k },
-                    label = { Text(k.label, fontWeight = if (kind == k) FontWeight.Bold else FontWeight.Medium) },
-                    shape = CircleShape,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = PurplePrimary, selectedLabelColor = OnAccent,
-                        containerColor = ObsidianSurfaceElevated, labelColor = TextPrimary
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(enabled = true, selected = kind == k, borderColor = ObsidianBorder, selectedBorderColor = PurplePrimary)
+                    icon = if (k == LibraryKind.IMPORTED) Icons.Outlined.FileDownload else Icons.Outlined.Layers,
+                    selected = kind == k,
+                    height = 44.dp
                 )
             }
         }
 
         // Sort + layout toggle
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 Row(
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { sortMenu = true }.padding(horizontal = 6.dp, vertical = 8.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { sortMenu = true }.padding(horizontal = 6.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.SwapVert, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(sort.label, style = MaterialTheme.typography.labelLarge, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Rounded.SwapVert, null, tint = palette.textPrimary, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(sort.label, style = MaterialTheme.typography.titleMedium)
                 }
-                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }, modifier = Modifier.background(ObsidianSurfaceElevated)) {
+                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }, modifier = Modifier.background(palette.surfaceElevated)) {
                     LibrarySort.entries.forEach { s ->
                         DropdownMenuItem(
-                            text = { Text(s.label, color = if (s == sort) PurpleGlow else TextPrimary, fontWeight = if (s == sort) FontWeight.Bold else FontWeight.Normal) },
+                            text = {
+                                Text(
+                                    s.label,
+                                    color = if (s == sort) palette.accentGlow else palette.textPrimary,
+                                    fontWeight = if (s == sort) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
                             onClick = { sortMenu = false; onSortChange(s) }
                         )
                     }
@@ -228,9 +240,9 @@ fun YourLibraryScreen(
             }
             IconButton(onClick = { onGridChange(!isGrid) }) {
                 Icon(
-                    if (isGrid) Icons.AutoMirrored.Rounded.List else Icons.Rounded.GridView,
+                    if (isGrid) Icons.AutoMirrored.Rounded.List else Icons.Outlined.GridView,
                     contentDescription = if (isGrid) "Show as list" else "Show as grid",
-                    tint = TextPrimary
+                    tint = palette.textPrimary
                 )
             }
         }
@@ -240,7 +252,6 @@ fun YourLibraryScreen(
             Text(
                 if (query.isNotBlank()) "Nothing in your library matches \"$query\"." else "Nothing here yet. Create a playlist or import one from Search.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
                 modifier = Modifier.padding(24.dp)
             )
         } else if (isGrid) {
@@ -250,79 +261,176 @@ fun YourLibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                items(pinned, key = { "pin_${it.type}" }) { p -> PinnedGridTile(p) { onOpenCollection(p.type, p.type, p.title) } }
-                items(shown, key = { it.key }) { e -> EntryGridTile(e) { open(e) } }
+                items(pinned, key = { "pin_${it.type}" }) { p ->
+                    PinnedGridTile(p, onPlay = playPinned?.let { { it(false) } }) { onOpenCollection(p.type, p.type, p.title) }
+                }
+                items(shown, key = { it.key }) { e ->
+                    EntryGridTile(e, onPlay = playEntry?.let { play -> { play(e, false) } }) { open(e) }
+                }
                 item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.size(8.dp)) }
             }
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(pinned, key = { "pin_${it.type}" }) { p -> PinnedRow(p) { onOpenCollection(p.type, p.type, p.title) } }
-                items(shown, key = { it.key }) { e -> EntryRow(e) { open(e) } }
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(pinned, key = { "pin_${it.type}" }) { p ->
+                    LibraryCard(
+                        title = p.title,
+                        seed = p.type.hashCode(),
+                        onClick = { onOpenCollection(p.type, p.type, p.title) },
+                        onPlay = playPinned,
+                        art = { PinnedTile(p, Modifier.size(66.dp)) },
+                        subtitle = {
+                            Icon(Icons.Outlined.PushPin, contentDescription = "Pinned", tint = palette.textSecondary, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Collection  •  ${p.count} songs", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 1)
+                        }
+                    )
+                }
+                items(shown, key = { it.key }) { e ->
+                    LibraryCard(
+                        title = e.title,
+                        seed = e.key.hashCode(),
+                        onClick = { open(e) },
+                        onPlay = playEntry?.let { play -> { shuffle: Boolean -> play(e, shuffle) } },
+                        art = {
+                            ArtTile(artUri = e.artwork, contentDescription = e.title, modifier = Modifier.size(66.dp), corner = 16.dp, seed = e.key.hashCode())
+                        },
+                        subtitle = {
+                            Text(
+                                e.subtitle.replace(" • ", "  •  "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
             }
         }
     }
 }
 
+/** One library row: glass card with art, title, subtitle, play bubble and a ⋮ menu (play / shuffle / open). */
+@Composable
+private fun LibraryCard(
+    title: String,
+    seed: Int,
+    onClick: () -> Unit,
+    onPlay: ((Boolean) -> Unit)?,
+    art: @Composable () -> Unit,
+    subtitle: @Composable RowScope.() -> Unit
+) {
+    var menu by remember { mutableStateOf(false) }
+    val palette = Aqua
+    GlassCard(corner = 24.dp, water = 0.2f, seed = seed, onClick = onClick, contentPadding = 10.dp) {
+        art()
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, content = subtitle)
+        }
+        if (onPlay != null) {
+            Spacer(Modifier.width(8.dp))
+            GlassPlayBubble(onClick = { onPlay(false) }, size = 38.dp, contentDescription = "Play $title")
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "More options for $title", tint = palette.textPrimary)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(palette.surfaceElevated)) {
+                    DropdownMenuItem(
+                        text = { Text("Play", color = palette.textPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = palette.textSecondary) },
+                        onClick = { menu = false; onPlay(false) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Shuffle play", color = palette.textPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.Shuffle, null, tint = palette.textSecondary) },
+                        onClick = { menu = false; onPlay(true) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Open", color = palette.textPrimary) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.List, null, tint = palette.textSecondary) },
+                        onClick = { menu = false; onClick() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibrarySearchField(query: String, onQueryChange: (String) -> Unit) {
+    val palette = Aqua
+    val shape = RoundedCornerShape(28.dp)
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.textPrimary)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .height(52.dp)
+            .glass(shape, water = 0.22f, bubbles = false, seed = 9)
+            .clip(shape)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.Search, null, tint = palette.textPrimary, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) Text("Search your playlists", style = textStyle, color = palette.textSecondary)
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = textStyle,
+                cursorBrush = SolidColor(palette.accentGlow),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus)
+            )
+        }
+    }
+}
+
+/** "All songs" artwork: a glass tile with the library icon. */
 @Composable
 private fun PinnedTile(p: PinnedCollection, modifier: Modifier) {
+    val palette = Aqua
     Box(
-        modifier = modifier.clip(RoundedCornerShape(8.dp)).background(Brush.linearGradient(listOf(PurplePrimary, PurpleDeep))),
+        modifier = modifier.glass(RoundedCornerShape(16.dp), water = 0.3f, seed = 13),
         contentAlignment = Alignment.Center
-    ) { Icon(p.icon, contentDescription = null, tint = OnAccent, modifier = Modifier.size(30.dp)) }
+    ) {
+        Icon(p.icon, contentDescription = null, tint = palette.accentGlow, modifier = Modifier.size(30.dp))
+    }
 }
 
 @Composable
-private fun PinnedRow(p: PinnedCollection, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        PinnedTile(p, Modifier.size(64.dp))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(p.title, style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.PushPin, contentDescription = "Pinned", tint = PurpleGlow, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Collection • ${p.count} songs", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-            }
+private fun PinnedGridTile(p: PinnedCollection, onPlay: (() -> Unit)?, onClick: () -> Unit) {
+    Column(Modifier.clip(RoundedCornerShape(18.dp, 18.dp, 6.dp, 6.dp)).clickable(onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+            PinnedTile(p, Modifier.fillMaxSize())
+            if (onPlay != null) GlassPlayBubble(onClick = onPlay, size = 38.dp, modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp))
         }
+        Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
+        Text("Collection  •  ${p.count} songs", style = MaterialTheme.typography.bodySmall, color = Aqua.textSecondary, maxLines = 1)
     }
 }
 
 @Composable
-private fun EntryRow(e: LibraryEntry, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        ArtworkImage(
-            uri = e.artwork,
-            contentDescription = e.title,
-            modifier = Modifier.size(64.dp),
-            cornerRadius = 8.dp
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(e.title, style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(e.subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun PinnedGridTile(p: PinnedCollection, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick)) {
-        PinnedTile(p, Modifier.fillMaxWidth().aspectRatio(1f))
-        Text(p.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
-        Text("Collection • ${p.count} songs", style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1)
-    }
-}
-
-@Composable
-private fun EntryGridTile(e: LibraryEntry, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick)) {
-        ArtworkImage(
-            uri = e.artwork,
+private fun EntryGridTile(e: LibraryEntry, onPlay: (() -> Unit)?, onClick: () -> Unit) {
+    Column(Modifier.clip(RoundedCornerShape(18.dp, 18.dp, 6.dp, 6.dp)).clickable(onClick = onClick)) {
+        ArtTile(
+            artUri = e.artwork,
             contentDescription = e.title,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-            cornerRadius = 8.dp
+            corner = 20.dp,
+            seed = e.key.hashCode(),
+            action = onPlay?.let { play -> { GlassPlayBubble(onClick = play, size = 38.dp) } }
         )
-        Text(e.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-        Text(e.subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(e.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text(e.subtitle, style = MaterialTheme.typography.bodySmall, color = Aqua.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

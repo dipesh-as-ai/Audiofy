@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.audiofy.app.data.recs.RecommendationRepository
 import com.audiofy.app.data.recs.RecommendationsState
+import com.audiofy.app.data.search.SearchDiscovery
+import com.audiofy.app.data.search.SearchDiscoveryRepository
 import com.audiofy.app.data.explore.SpotifyChartsClient
 import com.audiofy.app.data.importer.ImportManager
 import com.audiofy.app.data.importer.SpotifyEmbedClient
@@ -150,7 +152,8 @@ class AudiofyViewModel @Inject constructor(
     private val feedbackClient: FeedbackClient,
     private val updateChecker: UpdateChecker,
     private val updateInstaller: UpdateInstaller,
-    private val songFinder: SongFinder
+    private val songFinder: SongFinder,
+    private val searchDiscoveryRepository: SearchDiscoveryRepository
 ) : ViewModel() {
 
     // ---- Song finder (identify the exact song used in a reel / Short / saved video) ----
@@ -866,12 +869,24 @@ class AudiofyViewModel @Inject constructor(
     val themeId: StateFlow<String> = preferences.themeId
     fun setThemeId(id: String) = preferences.setThemeId(id)
 
+    val reduceEffects: StateFlow<Boolean> = preferences.reduceEffects
+    fun setReduceEffects(enabled: Boolean) = preferences.setReduceEffects(enabled)
+
     fun setMinDurationSeconds(sec: Int) = preferences.setMinDurationSeconds(sec)
     fun setExcludeVoiceClips(exclude: Boolean) = preferences.setExcludeWhatsAppAndRecordings(exclude)
     fun setMaxConcurrentDownloads(workers: Int) = preferences.setMaxConcurrentDownloads(workers)
 
     /** Personalised Explore rows; re-ranked on every listen, refreshed from the network as taste changes. */
     val recommendations: StateFlow<RecommendationsState> = recommendationRepository.state
+
+    /** Search tab idle state: taste-ordered mood chips and popular artists with photos. */
+    val searchDiscovery: StateFlow<SearchDiscovery> = searchDiscoveryRepository.state
+
+    /** Search tab became visible: fetch any missing artist photos (cached for 30 days). */
+    fun onSearchShown() {
+        searchDiscoveryRepository.setChartArtists(_exploreState.value.charts.topTracks.map { it.artist })
+        searchDiscoveryRepository.refreshImages()
+    }
 
     fun loadExplore(forceRefresh: Boolean = false) {
         if (forceRefresh) recommendationRepository.refresh()

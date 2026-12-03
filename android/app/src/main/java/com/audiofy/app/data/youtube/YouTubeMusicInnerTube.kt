@@ -67,6 +67,18 @@ class YouTubeMusicInnerTube @Inject constructor(
         return parseRadio(response).filter { it.videoId != videoId }
     }
 
+    /** Photo of the best-matching artist on YouTube Music, sized for avatars; null when there is none. */
+    fun searchArtistImage(name: String, sizePx: Int = 400): String? {
+        val response = call(
+            "search",
+            buildJsonObject {
+                put("query", name)
+                put("params", ARTISTS_FILTER)
+            }
+        ) ?: return null
+        return parseArtistImage(response, sizePx)
+    }
+
     data class RadioTrack(
         val videoId: String,
         val title: String,
@@ -79,6 +91,69 @@ class YouTubeMusicInnerTube @Inject constructor(
         const val CLIENT_VERSION = "1.20241127.01.00"
         const val BROWSER_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
+        /** `search` params for the "Artists" filter. */
+        const val ARTISTS_FILTER = "EgWKAQIgAWoKEAMQBBAJEAoQBQ=="
+
+        private val SIZED = Regex("""=w\d+-h\d+[^/]*$""")
+        private val SQUARE = Regex("""=s\d+[^/]*$""")
+
+        /**
+         * First artist result's photo in a `search` response (artist rows link to an artist page),
+         * re-sized to [sizePx]. Null when no artist result has a picture.
+         */
+        fun parseArtistImage(root: JsonElement, sizePx: Int = 400): String? {
+            var found: String? = null
+            fun walk(e: JsonElement) {
+                if (found != null) return
+                when (e) {
+                    is JsonObject -> {
+                        val r = (e["musicResponsiveListItemRenderer"] ?: e["musicCardShelfRenderer"]) as? JsonObject
+                        if (r != null && mentions(r, "MUSIC_PAGE_TYPE_ARTIST")) {
+                            thumbnails(r).lastOrNull()?.let { found = resizeThumb(it, sizePx); return }
+                        }
+                        e.values.forEach(::walk)
+                    }
+                    is JsonArray -> e.forEach(::walk)
+                    else -> Unit
+                }
+            }
+            walk(root)
+            return found
+        }
+
+        /** googleusercontent / ggpht thumbnails take their size from the URL suffix. */
+        fun resizeThumb(url: String, sizePx: Int): String = when {
+            SIZED.containsMatchIn(url) -> url.replace(SIZED, "=w$sizePx-h$sizePx-p-l90-rj")
+            SQUARE.containsMatchIn(url) -> url.replace(SQUARE, "=s$sizePx")
+            else -> url
+        }
+
+        private fun mentions(e: JsonElement, text: String): Boolean = when (e) {
+            is JsonPrimitive -> e.contentOrNull == text
+            is JsonObject -> e.values.any { mentions(it, text) }
+            is JsonArray -> e.any { mentions(it, text) }
+        }
+
+        /** Every thumbnail url under [e], in document order (the last one of a list is the largest). */
+        private fun thumbnails(e: JsonElement): List<String> {
+            val out = mutableListOf<String>()
+            fun walk(x: JsonElement) {
+                when (x) {
+                    is JsonObject -> {
+                        (x["thumbnails"] as? JsonArray)?.let { arr ->
+                            arr.mapNotNullTo(out) { (it as? JsonObject)?.str("url") }
+                            return
+                        }
+                        x.values.forEach(::walk)
+                    }
+                    is JsonArray -> x.forEach(::walk)
+                    else -> Unit
+                }
+            }
+            walk(e)
+            return out
+        }
 
         /**
          * Pulls every playlistPanelVideoRenderer out of a `next` response, wherever it sits

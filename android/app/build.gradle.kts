@@ -20,8 +20,8 @@ android {
         applicationId = "com.audiofy.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "1.4.1"
+        versionCode = 13
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -98,6 +98,17 @@ android {
         kotlinCompilerExtensionVersion = libs.versions.composeCompiler.get()
     }
 
+    testOptions {
+        unitTests {
+            // Robolectric renders the 2.0 glass screens to PNG (opt-in: -Pscreenshots=true)
+            isIncludeAndroidResources = true
+            all { test ->
+                test.systemProperty("screenshots", project.findProperty("screenshots") ?: "false")
+                test.systemProperty("screenshotsDir", layout.buildDirectory.dir("screenshots").get().asFile.absolutePath)
+            }
+        }
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -159,5 +170,10 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    // Screenshot rendering of the glass UI on the JVM (Robolectric native graphics)
+    testImplementation("org.robolectric:robolectric:4.12.2")
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     debugImplementation(libs.androidx.ui.tooling)
 }

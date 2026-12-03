@@ -81,6 +81,12 @@ import com.audiofy.app.ui.theme.StatusCached
 import com.audiofy.app.ui.theme.StatusError
 import com.audiofy.app.ui.theme.TextPrimary
 import com.audiofy.app.ui.theme.TextSecondary
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.audiofy.app.ui.glass.glass
+import com.audiofy.app.ui.theme.LocalAudiofyPalette
 
 @Composable
 fun DownloadsScreen(
@@ -97,7 +103,6 @@ fun DownloadsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBg)
     ) {
         Row(
             modifier = Modifier
@@ -167,9 +172,8 @@ fun DownloadsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ObsidianSurfaceElevated)
-                            .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
+                            .glass(RoundedCornerShape(22.dp), water = 0.12f, bubbles = false)
+                            .clip(RoundedCornerShape(22.dp))
                             .padding(12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -255,6 +259,8 @@ fun SettingsScreen(
     onRescanNow: () -> Unit,
     selectedThemeId: String,
     onThemeChange: (String) -> Unit,
+    reduceEffects: Boolean = false,
+    onReduceEffectsChange: (Boolean) -> Unit = {},
     onOpenFeedback: (FeedbackType) -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenLink: (String) -> Unit,
@@ -262,8 +268,7 @@ fun SettingsScreen(
 ) {
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
-            .background(ObsidianBg),
+            .fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
@@ -285,24 +290,42 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 4.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .glass(RoundedCornerShape(22.dp), water = 0.12f, bubbles = false)
+                    .clip(RoundedCornerShape(22.dp))
                     .padding(16.dp)
             ) {
                 Text("Appearance", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(14.dp))
+                // Stored 1.x ids (purple_night, paper…) resolve to their Aqua theme
+                val activeThemeId = AudiofyPalettes.byId(selectedThemeId).id
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     AudiofyPalettes.all.forEach { palette ->
-                        ThemeSwatch(
+                        ThemePreview(
                             palette = palette,
-                            selected = palette.id == selectedThemeId,
-                            onClick = { onThemeChange(palette.id) }
+                            selected = palette.id == activeThemeId,
+                            onClick = { onThemeChange(palette.id) },
+                            modifier = Modifier.weight(1f)
                         )
                     }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Reduce effects", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Turns off bubbles, glow and water motion. Switches on by itself in Battery Saver and on phones with little memory.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = reduceEffects,
+                        onCheckedChange = onReduceEffectsChange,
+                        colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = PurplePrimary)
+                    )
                 }
             }
         }
@@ -312,9 +335,8 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .glass(RoundedCornerShape(22.dp), water = 0.12f, bubbles = false)
+                    .clip(RoundedCornerShape(22.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -378,9 +400,8 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .glass(RoundedCornerShape(22.dp), water = 0.12f, bubbles = false)
+                    .clip(RoundedCornerShape(22.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -418,9 +439,8 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .glass(RoundedCornerShape(22.dp), water = 0.12f, bubbles = false)
+                    .clip(RoundedCornerShape(22.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -450,9 +470,8 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ObsidianSurface)
-                    .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                    .glass(RoundedCornerShape(22.dp), water = 0.12f, bubbles = false)
+                    .clip(RoundedCornerShape(22.dp))
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Text("About & feedback", style = MaterialTheme.typography.titleLarge)
@@ -464,6 +483,60 @@ fun SettingsScreen(
                 AboutRow("Community & announcements", "Ask questions and see what's coming") { onOpenLink(FeedbackClient.DISCUSSIONS_URL) }
                 AboutRow("Website") { onOpenLink(FeedbackClient.WEBSITE_URL) }
                 AboutRow("Privacy", "No trackers. Feedback is sent only when you tap Send.") { onOpenLink(FeedbackClient.PRIVACY_URL) }
+            }
+        }
+    }
+}
+
+/** A theme choice drawn with that theme's own background, glass and text (independent of the active theme). */
+@Composable
+private fun ThemePreview(palette: AudiofyPalette, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .border(if (selected) 2.dp else 1.dp, if (selected) PurpleGlow else ObsidianBorder, shape)
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        CompositionLocalProvider(LocalAudiofyPalette provides palette) {
+            Box(Modifier.fillMaxWidth().height(150.dp)) {
+                Image(
+                    painter = painterResource(palette.backgroundRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.BottomCenter,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Column(Modifier.padding(12.dp)) {
+                    Text("Aa", style = MaterialTheme.typography.headlineMedium, color = palette.textPrimary)
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .glass(RoundedCornerShape(50), water = 0.3f, seed = palette.id.hashCode())
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier
+                            .width(70.dp)
+                            .height(26.dp)
+                            .glass(RoundedCornerShape(50), water = 0.2f, selected = true, bubbles = false)
+                    )
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().background(palette.bg).padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    palette.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                if (selected) Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = palette.accentGlow, modifier = Modifier.size(20.dp))
             }
         }
     }

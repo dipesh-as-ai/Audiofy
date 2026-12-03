@@ -99,6 +99,7 @@ import com.audiofy.app.ui.theme.PurpleSoft
 import com.audiofy.app.ui.theme.TextMuted
 import com.audiofy.app.ui.theme.TextPrimary
 import com.audiofy.app.ui.theme.TextSecondary
+import com.audiofy.app.ui.glass.glass
 
 @Composable
 fun PlaylistDetailScreen(
@@ -347,8 +348,7 @@ private fun CollectionDetailScaffold(
     LazyColumn(
         state = listState,
         modifier = Modifier
-            .fillMaxSize()
-            .background(ObsidianBg),
+            .fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item(key = "header") {
@@ -527,9 +527,8 @@ private fun CollectionDetailScaffold(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(ObsidianSurfaceElevated)
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+                        .glass(RoundedCornerShape(22.dp), water = 0.12f, bubbles = false)
+                        .clip(RoundedCornerShape(22.dp))
                         .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {

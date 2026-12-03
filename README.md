@@ -30,7 +30,7 @@ Website: **https://dipesh-as-ai.github.io/Audiofy/** · All versions, release no
 - **Share playlists and songs:** send a link, and your friend gets the exact same songs in one tap
 - **Updates inside the app:** one tap downloads, checks and installs the newest version
 - **Lyrics for almost every song:** synced lyrics that scroll with the music, even for sped-up and Nightcore versions
-- **5 themes:** Purple, Midnight, Paper, Forest and Mint
+- **Liquid glass look:** Aqua Glass (light) and Black + White (dark), with flowing water in every button
 - **Equalizer**, sleep timer, lock-screen and Bluetooth controls, background playback
 - Picks up the music already on your phone too
 

@@ -110,6 +110,47 @@ import com.audiofy.app.ui.viewmodel.OnlineSearchUiState
 import com.audiofy.app.ui.viewmodel.SearchEngineMode
 import com.audiofy.app.ui.viewmodel.SpotifyPreviewState
 import com.audiofy.app.ui.viewmodel.YouTubeExtractUiState
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Celebration
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Eco
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.SmartDisplay
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.sp
+import com.audiofy.app.data.search.PopularArtist
+import com.audiofy.app.data.search.SearchDiscovery
+import com.audiofy.app.ui.glass.BubbleAvatar
+import com.audiofy.app.ui.glass.GlassCard
+import com.audiofy.app.ui.glass.GlassCircleButton
+import com.audiofy.app.ui.glass.GlassPill
+import com.audiofy.app.ui.glass.GlassSegmented
+import com.audiofy.app.ui.glass.ScreenHeader
+import com.audiofy.app.ui.glass.SectionHeader
+import com.audiofy.app.ui.glass.Segment
+import com.audiofy.app.ui.glass.glass
+import com.audiofy.app.ui.theme.Aqua
 
 private enum class OnlineCategory(val label: String) {
     ALL("All"),
@@ -165,7 +206,10 @@ fun SearchImportScreen(
     onDownloadFinderCandidate: (FinderResult, RankedCandidate) -> Unit,
     onPreviewFinderSuggestion: (com.audiofy.app.data.model.OnlineSearchItem) -> Unit = {},
     onDownloadFinderSuggestion: (com.audiofy.app.data.model.OnlineSearchItem) -> Unit = {},
-    onSearchWordsHeard: (String) -> Unit = {}
+    onSearchWordsHeard: (String) -> Unit = {},
+    /** Idle-state Trending Searches + Popular Artists (2.0). */
+    discovery: SearchDiscovery = SearchDiscovery(),
+    onSearchShown: () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var songsCategory by rememberSaveable { mutableStateOf(OnlineCategory.ALL) }
@@ -215,18 +259,28 @@ fun SearchImportScreen(
         }
     }
 
+    val focusRequester = remember { FocusRequester() }
+    var showAllArtists by rememberSaveable { mutableStateOf(false) }
+    val palette = Aqua
+    LaunchedEffect(Unit) { onSearchShown() }
+
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ObsidianBg),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item(key = "search_header") {
-            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                Text(text = "Search", style = MaterialTheme.typography.headlineLarge)
-                Spacer(Modifier.height(14.dp))
+            ScreenHeader(title = "Search", subtitle = "Find your favourite music") {
+                // Decorative orb from the mockup; tapping it jumps into the search field
+                GlassCircleButton(
+                    icon = Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    onClick = { runCatching { focusRequester.requestFocus() } },
+                    size = 56.dp
+                )
+            }
+            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                 SearchModeSelector(selected = searchEngineMode, onSelect = onSearchEngineModeChange)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
                 UnifiedSearchField(
                     value = query,
                     placeholder = when (searchEngineMode) {
@@ -237,7 +291,8 @@ fun SearchImportScreen(
                     onValueChange = onQueryChange,
                     onSubmit = { onSubmit(query) },
                     onClear = onClear,
-                    onPaste = onPaste
+                    onPaste = onPaste,
+                    focusRequester = focusRequester
                 )
                 val showSuggestions = searchSuggestions.isNotEmpty() &&
                     (searchEngineMode == SearchEngineMode.SPOTIFY || searchEngineMode == SearchEngineMode.YOUTUBE)
@@ -251,33 +306,30 @@ fun SearchImportScreen(
                         SearchEngineMode.FINDER -> "Finds the exact song used in a reel, then gets that same version."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp)
+                    color = palette.textSecondary,
+                    modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp)
                 )
             }
         }
 
         if (activeDownloads.isNotEmpty()) {
             item(key = "search_downloads") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PurpleDeep.copy(alpha = 0.65f))
-                        .clickable(onClick = onOpenDownloadsScreen)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                GlassCard(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    corner = 22.dp,
+                    water = 0.16f,
+                    seed = 3,
+                    onClick = onOpenDownloadsScreen,
+                    contentPadding = 14.dp
                 ) {
-                    CircularProgressIndicator(color = PurpleGlow, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(color = palette.accentGlow, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = "Downloading ${activeDownloads.size} ${if (activeDownloads.size == 1) "song" else "songs"}",
-                        color = TextPrimary,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.weight(1f)
                     )
-                    Text("View", color = PurpleSoft, fontWeight = FontWeight.Bold)
+                    Text("View", color = if (palette.isLight) palette.accentSoft else palette.textPrimary, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -327,6 +379,7 @@ fun SearchImportScreen(
                             onUploadFile = onPickLikedSongsFile
                         )
                     }
+                    discoveryItems(discovery, onSearch = onSuggestionClick, onSeeAllArtists = { showAllArtists = true })
                 }
             }
 
@@ -369,6 +422,15 @@ fun SearchImportScreen(
                             onOpenOnlineCollection = onOpenOnlineCollection
                         )
                     }
+                    youtubeExtractState is YouTubeExtractUiState.Idle && youtubeUrlInput.isBlank() -> {
+                        discoveryItems(discovery, onSearch = onSuggestionClick, onSeeAllArtists = { showAllArtists = true })
+                        item(key = "yt_empty") {
+                            SearchEmptyHint(
+                                title = "Find the version you love",
+                                body = "Add words like live, slowed or cover to your search, or paste a video link."
+                            )
+                        }
+                    }
                     youtubeExtractState is YouTubeExtractUiState.Idle -> item(key = "yt_empty") {
                         SearchEmptyHint(
                             title = "Find the version you love",
@@ -390,6 +452,13 @@ fun SearchImportScreen(
             )
         }
     }
+    if (showAllArtists) {
+        AllArtistsSheet(
+            artists = discovery.artists,
+            onSearch = onSuggestionClick,
+            onDismiss = { showAllArtists = false }
+        )
+    }
 }
 
 @Composable
@@ -397,54 +466,18 @@ private fun SearchModeSelector(
     selected: SearchEngineMode,
     onSelect: (SearchEngineMode) -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(ObsidianSurface)
-            .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
-            .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SearchEngineMode.selectable.forEach { mode ->
-            val active = mode == selected
-            val container by animateColorAsState(
-                targetValue = if (active) PurplePrimary else ObsidianSurface,
-                animationSpec = tween(durationMillis = 220),
-                label = "modeContainer"
-            )
-            val content by animateColorAsState(
-                targetValue = if (active) OnAccent else TextSecondary,
-                animationSpec = tween(durationMillis = 220),
-                label = "modeContent"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(container)
-                    .selectable(
-                        selected = active,
-                        onClick = { onSelect(mode) },
-                        role = Role.Tab
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = mode.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = content,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
+    val modes = SearchEngineMode.selectable
+    GlassSegmented(
+        segments = modes.map { mode ->
+            when (mode) {
+                SearchEngineMode.SPOTIFY -> Segment(mode.label, Icons.Outlined.MusicNote, weight = 0.8f)
+                SearchEngineMode.YOUTUBE -> Segment(mode.label, Icons.Outlined.SmartDisplay, weight = 1.15f)
+                SearchEngineMode.FINDER -> Segment(mode.label, Icons.Rounded.GraphicEq, weight = 1.05f)
             }
-        }
-    }
+        },
+        selectedIndex = modes.indexOf(selected),
+        onSelect = { onSelect(modes[it]) }
+    )
 }
 
 @Composable
@@ -454,38 +487,47 @@ private fun UnifiedSearchField(
     onValueChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onClear: () -> Unit,
-    onPaste: (() -> Unit)?
+    onPaste: (() -> Unit)?,
+    focusRequester: FocusRequester
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        placeholder = { Text(placeholder, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PurpleSoft) },
-        trailingIcon = {
-            when {
-                value.isNotBlank() -> IconButton(onClick = onClear) {
-                    Icon(Icons.Rounded.Clear, contentDescription = "Clear search", tint = TextSecondary)
-                }
-                onPaste != null -> IconButton(onClick = onPaste) {
-                    Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste link", tint = PurpleSoft)
-                }
+    val palette = Aqua
+    val shape = RoundedCornerShape(32.dp)
+    val textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, color = palette.textPrimary)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .glass(shape, water = 0.26f, seed = 61)
+            .clip(shape)
+            .padding(start = 18.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(placeholder, style = textStyle, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-        modifier = Modifier.fillMaxWidth(),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = PurpleGlow,
-            unfocusedBorderColor = ObsidianBorder,
-            focusedContainerColor = ObsidianSurface,
-            unfocusedContainerColor = ObsidianSurface,
-            focusedTextColor = TextPrimary,
-            unfocusedTextColor = TextPrimary,
-            cursorColor = PurpleGlow
-        )
-    )
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = textStyle,
+                cursorBrush = SolidColor(palette.accentGlow),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
+            )
+        }
+        when {
+            value.isNotBlank() -> IconButton(onClick = onClear) {
+                Icon(Icons.Rounded.Clear, contentDescription = "Clear search", tint = palette.textSecondary)
+            }
+            onPaste != null -> IconButton(onClick = onPaste) {
+                Icon(Icons.Outlined.ContentPaste, contentDescription = "Paste link", tint = palette.textPrimary)
+            }
+        }
+    }
 }
 
 /** Thin bar while live results refresh, so the list never blanks out between keystrokes. */
@@ -495,8 +537,8 @@ private fun LiveSearchProgress(visible: Boolean) {
         if (visible) {
             androidx.compose.material3.LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth().height(2.dp),
-                color = PurpleGlow,
-                trackColor = ObsidianBorder
+                color = Aqua.accentGlow,
+                trackColor = Aqua.divider
             )
         }
     }
@@ -506,21 +548,11 @@ private fun LiveSearchProgress(visible: Boolean) {
 @Composable
 private fun SearchSuggestionChips(suggestions: List<String>, onClick: (String) -> Unit) {
     LazyRow(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(suggestions, key = { it }) { text ->
-            SuggestionChip(
-                onClick = { onClick(text) },
-                label = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                icon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PurpleSoft, modifier = Modifier.size(16.dp)) },
-                shape = CircleShape,
-                colors = SuggestionChipDefaults.suggestionChipColors(
-                    containerColor = ObsidianSurfaceElevated,
-                    labelColor = TextPrimary
-                ),
-                border = SuggestionChipDefaults.suggestionChipBorder(enabled = true, borderColor = ObsidianBorder)
-            )
+            GlassPill(text = text, onClick = { onClick(text) }, icon = Icons.Rounded.Search, height = 38.dp)
         }
     }
 }
@@ -530,40 +562,126 @@ private fun LikedSongsImportRow(
     onSignIn: () -> Unit,
     onUploadFile: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(ObsidianSurface)
-            .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
-            .clickable(onClick = onSignIn)
-            .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val palette = Aqua
+    GlassCard(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        corner = 26.dp,
+        water = 0.24f,
+        seed = 71,
+        onClick = onSignIn,
+        contentPadding = 12.dp
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(PurpleDeep),
+                .size(42.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Brush.verticalGradient(listOf(palette.pillTop, palette.pillBottom))),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = PurpleGlow, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = palette.onPill, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text("Import Spotify liked songs", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Import Spotify liked songs", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 "Sign in, or upload a JSON / CSV export",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
+                color = palette.textSecondary
             )
         }
-        TextButton(onClick = onSignIn) {
-            Text("Sign in", color = PurpleGlow, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(4.dp))
+        GlassPill(text = "Sign in", onClick = onSignIn, selected = true, height = 36.dp)
+        IconButton(onClick = onUploadFile, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Outlined.UploadFile, contentDescription = "Upload liked songs export file", tint = palette.textPrimary)
         }
-        IconButton(onClick = onUploadFile) {
-            Icon(Icons.Rounded.UploadFile, contentDescription = "Upload liked songs export file", tint = PurpleSoft)
+    }
+}
+
+/** Search idle state (new in 2.0): mood chips ordered by taste, then popular artists with photos. */
+@OptIn(ExperimentalLayoutApi::class)
+private fun androidx.compose.foundation.lazy.LazyListScope.discoveryItems(
+    discovery: SearchDiscovery,
+    onSearch: (String) -> Unit,
+    onSeeAllArtists: () -> Unit
+) {
+    if (discovery.moods.isNotEmpty()) {
+        item(key = "trending_searches") {
+            SectionHeader(title = "Trending Searches")
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                discovery.moods.forEach { mood ->
+                    GlassPill(text = mood.label, onClick = { onSearch(mood.query) }, icon = moodIcon(mood.icon), height = 40.dp)
+                }
+            }
+        }
+    }
+    if (discovery.artists.isNotEmpty()) {
+        item(key = "popular_artists") {
+            SectionHeader(
+                title = "Popular Artists",
+                actionLabel = "See all",
+                onAction = if (discovery.artists.size > 4) onSeeAllArtists else null
+            )
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(discovery.artists, key = { it.name }) { artist ->
+                    BubbleAvatar(imageUrl = artist.imageUrl, name = artist.name, onClick = { onSearch(artist.name) })
+                }
+            }
+        }
+    }
+}
+
+private fun moodIcon(id: String): ImageVector = when (id) {
+    "fire" -> Icons.Outlined.LocalFireDepartment
+    "note" -> Icons.Outlined.MusicNote
+    "leaf" -> Icons.Outlined.Eco
+    "bolt" -> Icons.Outlined.Bolt
+    "bars" -> Icons.Rounded.Equalizer
+    "cloud" -> Icons.Outlined.Cloud
+    "heart" -> Icons.Outlined.FavoriteBorder
+    "party" -> Icons.Outlined.Celebration
+    "speed" -> Icons.Outlined.Speed
+    "gym" -> Icons.Outlined.FitnessCenter
+    "movie" -> Icons.Outlined.Movie
+    "mic" -> Icons.Outlined.Mic
+    else -> Icons.Outlined.MusicNote
+}
+
+/** "See all" for Popular Artists: every artist as a 3-column grid of bubbles. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AllArtistsSheet(artists: List<PopularArtist>, onSearch: (String) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Aqua.surface) {
+        Text(
+            "Popular Artists",
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(start = 20.dp, bottom = 8.dp)
+        )
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            gridItems(artists, key = { it.name }) { artist ->
+                Box(contentAlignment = Alignment.Center) {
+                    BubbleAvatar(
+                        imageUrl = artist.imageUrl,
+                        name = artist.name,
+                        onClick = {
+                            onDismiss()
+                            onSearch(artist.name)
+                        },
+                        size = 84.dp
+                    )
+                }
+            }
         }
     }
 }

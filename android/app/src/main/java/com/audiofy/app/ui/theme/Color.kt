@@ -1,20 +1,26 @@
 package com.audiofy.app.ui.theme
 
+import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.audiofy.app.R
 
 /**
- * Every colour the UI uses. The legacy names below (ObsidianBg, PurplePrimary, …) read from the
- * active palette, so switching theme recolours every screen without touching call sites.
+ * Every colour the UI uses: the two Aqua Glass themes of Audiofy 2.0.
+ *
+ * The base tokens (bg, surface, accent, text…) feed Material components; the glass/water tokens
+ * drive the hand-drawn glass surfaces in `ui/glass`. Glass is faked with gradients and rims (no
+ * real-time blur), so these colours carry most of the look.
  */
 @Immutable
 data class AudiofyPalette(
     val id: String,
     val displayName: String,
     val isLight: Boolean,
+    @DrawableRes val backgroundRes: Int,
     val bg: Color,
     val surface: Color,
     val surfaceElevated: Color,
@@ -30,73 +36,91 @@ data class AudiofyPalette(
     val textPrimary: Color,
     val textSecondary: Color,
     val textMuted: Color,
-    val error: Color
+    val error: Color,
+    // Glass surfaces
+    val glassTop: Color,
+    val glassBottom: Color,
+    val rimTop: Color,
+    val rimBottom: Color,
+    val highlight: Color,
+    /** Luminous halo (dark) or soft coloured drop shadow (light). */
+    val glow: Color,
+    // Water inside glass
+    val waterTop: Color,
+    val waterBottom: Color,
+    val waterCrest: Color,
+    val bubble: Color,
+    // Selected / primary pill ("Songs", "Imported", "Sign in")
+    val pillTop: Color,
+    val pillBottom: Color,
+    val onPill: Color,
+    val divider: Color,
+    /** Small dark tag behind light text, e.g. the PREVIEW and "For you" badges. */
+    val tagBg: Color,
+    val onTag: Color
 )
 
 object AudiofyPalettes {
-    val PurpleNight = AudiofyPalette(
-        id = "purple_night", displayName = "Purple", isLight = false,
-        bg = Color(0xFF09090B), surface = Color(0xFF121217), surfaceElevated = Color(0xFF1C1B24),
-        border = Color(0xFF272732),
-        accent = Color(0xFF7C3AED), accentGlow = Color(0xFFA855F7), accentSoft = Color(0xFFC084FC),
-        accentDeep = Color(0xFF2E1065), headerGlow = Color(0xFF4C1D95), gradientMid = Color(0xFF1A0E33),
-        badgeText = Color(0xFFDDD6FE), onAccent = Color(0xFFFFFFFF),
-        textPrimary = Color(0xFFFAFAFA), textSecondary = Color(0xFFA1A1AA), textMuted = Color(0xFF71717A),
-        error = Color(0xFFF87171)
+    /** Aqua Glass: the default, light, aqua water theme. */
+    val AquaLight = AudiofyPalette(
+        id = "aqua_light", displayName = "Aqua Glass", isLight = true,
+        backgroundRes = R.drawable.aqua_bg_light,
+        bg = Color(0xFFDDF4FA), surface = Color(0xFFEAF8FC), surfaceElevated = Color(0xFFF5FCFE),
+        border = Color(0xFFB9E1ED),
+        accent = Color(0xFF0F7A99), accentGlow = Color(0xFF0F7A99), accentSoft = Color(0xFF0B6683),
+        accentDeep = Color(0xFFCDEDF6), headerGlow = Color(0xFFBDE9F5), gradientMid = Color(0xFFD7F2F9),
+        badgeText = Color(0xFF0B3446), onAccent = Color(0xFFFFFFFF),
+        textPrimary = Color(0xFF0B3446), textSecondary = Color(0xFF2B596C), textMuted = Color(0xFF4F7686),
+        error = Color(0xFFB42318),
+        glassTop = Color(0xA6FFFFFF), glassBottom = Color(0x47FFFFFF),
+        rimTop = Color(0xF2FFFFFF), rimBottom = Color(0x8C7FCFE6),
+        highlight = Color(0xE6FFFFFF), glow = Color(0x332A9BC0),
+        waterTop = Color(0x668FDDF2), waterBottom = Color(0xB33AB3DB), waterCrest = Color(0xD9FFFFFF),
+        bubble = Color(0xCCFFFFFF),
+        pillTop = Color(0xFF1B8FB2), pillBottom = Color(0xFF0B6D8A), onPill = Color(0xFFFFFFFF),
+        divider = Color(0x335B9DB2),
+        tagBg = Color(0xCC0F4D62), onTag = Color(0xFFFFFFFF)
     )
 
-    val Midnight = AudiofyPalette(
-        id = "midnight", displayName = "Midnight", isLight = false,
-        bg = Color(0xFF000000), surface = Color(0xFF111111), surfaceElevated = Color(0xFF1C1C1C),
-        border = Color(0xFF2A2A2A),
-        accent = Color(0xFFFFFFFF), accentGlow = Color(0xFFFFFFFF), accentSoft = Color(0xFFD4D4D4),
-        accentDeep = Color(0xFF262626), headerGlow = Color(0xFF2E2E2E), gradientMid = Color(0xFF141414),
-        badgeText = Color(0xFFF5F5F5), onAccent = Color(0xFF000000),
-        textPrimary = Color(0xFFFAFAFA), textSecondary = Color(0xFFA3A3A3), textMuted = Color(0xFF737373),
-        error = Color(0xFFF87171)
+    /** Aqua Glass Black + White: dark, silver liquid glass with luminous rims. */
+    val AquaDark = AudiofyPalette(
+        id = "aqua_dark", displayName = "Black + White", isLight = false,
+        backgroundRes = R.drawable.aqua_bg_dark,
+        bg = Color(0xFF040506), surface = Color(0xFF101214), surfaceElevated = Color(0xFF1A1D20),
+        border = Color(0xFF3A3F44),
+        accent = Color(0xFFFFFFFF), accentGlow = Color(0xFFFFFFFF), accentSoft = Color(0xFFE6EBEF),
+        accentDeep = Color(0xFF24282C), headerGlow = Color(0xFF2A2E33), gradientMid = Color(0xFF111315),
+        badgeText = Color(0xFFF2F4F6), onAccent = Color(0xFF0A0A0A),
+        textPrimary = Color(0xFFFFFFFF), textSecondary = Color(0xFFC9CED3), textMuted = Color(0xFF9AA0A6),
+        error = Color(0xFFF87171),
+        glassTop = Color(0x2EFFFFFF), glassBottom = Color(0x0AFFFFFF),
+        rimTop = Color(0xF2FFFFFF), rimBottom = Color(0x66FFFFFF),
+        highlight = Color(0xF2FFFFFF), glow = Color(0x59FFFFFF),
+        waterTop = Color(0x14FFFFFF), waterBottom = Color(0x5CFFFFFF), waterCrest = Color(0xD9FFFFFF),
+        bubble = Color(0xB3FFFFFF),
+        pillTop = Color(0xFFFFFFFF), pillBottom = Color(0xFFC9D0D6), onPill = Color(0xFF0A0A0A),
+        divider = Color(0x33FFFFFF),
+        tagBg = Color(0x99000000), onTag = Color(0xFFFFFFFF)
     )
 
-    val Paper = AudiofyPalette(
-        id = "paper", displayName = "Paper", isLight = true,
-        bg = Color(0xFFFFFFFF), surface = Color(0xFFF4F4F5), surfaceElevated = Color(0xFFEAEAEC),
-        border = Color(0xFFD9D9DE),
-        accent = Color(0xFF111111), accentGlow = Color(0xFF000000), accentSoft = Color(0xFF3F3F46),
-        accentDeep = Color(0xFFE4E4E7), headerGlow = Color(0xFFE4E4E7), gradientMid = Color(0xFFF4F4F5),
-        badgeText = Color(0xFF18181B), onAccent = Color(0xFFFFFFFF),
-        textPrimary = Color(0xFF09090B), textSecondary = Color(0xFF52525B), textMuted = Color(0xFF71717A),
-        error = Color(0xFFDC2626)
-    )
+    val all: List<AudiofyPalette> = listOf(AquaLight, AquaDark)
 
-    val Forest = AudiofyPalette(
-        id = "forest", displayName = "Forest", isLight = false,
-        bg = Color(0xFF060A07), surface = Color(0xFF0F1611), surfaceElevated = Color(0xFF17211A),
-        border = Color(0xFF223026),
-        accent = Color(0xFF22C55E), accentGlow = Color(0xFF4ADE80), accentSoft = Color(0xFF86EFAC),
-        accentDeep = Color(0xFF0F3D22), headerGlow = Color(0xFF14532D), gradientMid = Color(0xFF0C2416),
-        badgeText = Color(0xFFDCFCE7), onAccent = Color(0xFF03140A),
-        textPrimary = Color(0xFFFAFAFA), textSecondary = Color(0xFFA1A1AA), textMuted = Color(0xFF71717A),
-        error = Color(0xFFF87171)
-    )
+    /** Ids from 1.x themes map to the closest Aqua theme so nobody's choice is lost. */
+    fun migrateId(id: String?): String = when (id) {
+        AquaLight.id, AquaDark.id -> id
+        "purple_night", "midnight", "forest" -> AquaDark.id
+        else -> AquaLight.id // null, "paper", "mint", unknown
+    }
 
-    val Mint = AudiofyPalette(
-        id = "mint", displayName = "Mint", isLight = true,
-        bg = Color(0xFFFFFFFF), surface = Color(0xFFF2FAF4), surfaceElevated = Color(0xFFE6F4EA),
-        border = Color(0xFFCFE6D6),
-        accent = Color(0xFF15803D), accentGlow = Color(0xFF15803D), accentSoft = Color(0xFF166534),
-        accentDeep = Color(0xFFDCFCE7), headerGlow = Color(0xFFBBF7D0), gradientMid = Color(0xFFECFDF3),
-        badgeText = Color(0xFF14532D), onAccent = Color(0xFFFFFFFF),
-        textPrimary = Color(0xFF0A0A0A), textSecondary = Color(0xFF4B5563), textMuted = Color(0xFF6B7280),
-        error = Color(0xFFDC2626)
-    )
-
-    val all: List<AudiofyPalette> = listOf(PurpleNight, Midnight, Paper, Forest, Mint)
-
-    fun byId(id: String?): AudiofyPalette = all.firstOrNull { it.id == id } ?: PurpleNight
+    fun byId(id: String?): AudiofyPalette = migrateId(id).let { m -> all.first { it.id == m } }
 }
 
-val LocalAudiofyPalette = staticCompositionLocalOf { AudiofyPalettes.PurpleNight }
+val LocalAudiofyPalette = staticCompositionLocalOf { AudiofyPalettes.AquaLight }
 
-// Legacy colour names, now theme-aware
+/** Shorthand for the active palette inside composables. */
+val Aqua: AudiofyPalette @Composable @ReadOnlyComposable get() = LocalAudiofyPalette.current
+
+// Legacy colour names (1.x call sites), now reading the Aqua palette
 val ObsidianBg: Color @Composable @ReadOnlyComposable get() = LocalAudiofyPalette.current.bg
 val ObsidianSurface: Color @Composable @ReadOnlyComposable get() = LocalAudiofyPalette.current.surface
 val ObsidianSurfaceElevated: Color @Composable @ReadOnlyComposable get() = LocalAudiofyPalette.current.surfaceElevated

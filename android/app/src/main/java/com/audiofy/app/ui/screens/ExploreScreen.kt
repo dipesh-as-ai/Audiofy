@@ -85,6 +85,25 @@ import com.audiofy.app.ui.theme.TextPrimary
 import com.audiofy.app.ui.theme.TextSecondary
 import com.audiofy.app.ui.viewmodel.ExploreUiState
 import com.audiofy.app.ui.viewmodel.SpotifyPreviewState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
+import com.audiofy.app.ui.glass.ArtTile
+import com.audiofy.app.ui.glass.GlassCard
+import com.audiofy.app.ui.glass.GlassCircleButton
+import com.audiofy.app.ui.glass.GlassPill
+import com.audiofy.app.ui.glass.GlassPlayBubble
+import com.audiofy.app.ui.glass.ScreenHeader
+import com.audiofy.app.ui.glass.SectionHeader
+import com.audiofy.app.ui.glass.glass
+import com.audiofy.app.ui.theme.Aqua
 
 @Composable
 fun ExploreScreen(
@@ -105,46 +124,32 @@ fun ExploreScreen(
     // Fully personalised once there is enough listening; charts only as the cold-start fallback
     val personalised = !recommendations.isColdStart && recommendations.rows.isNotEmpty()
     val showCharts = !personalised && !(recommendations.hasLoaded && !recommendations.isColdStart && recommendations.isRefreshing)
+    val palette = Aqua
 
     LaunchedEffect(Unit) {
         onLoadExplore(false)
     }
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(PurpleHeaderGlow.copy(alpha = 0.45f), ObsidianBg, ObsidianBg),
-                    startY = 0f,
-                    endY = 700f
-                )
-            ),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+        item(key = "header") {
+            ScreenHeader(
+                title = "Explore",
+                subtitle = when {
+                    personalised -> "Picked for you from what you listen to"
+                    recommendations.isRefreshing -> "Finding songs for you…"
+                    state.charts.chartDate.isNotBlank() -> "Live charts (${state.charts.chartDate}) & playlists"
+                    else -> "Charts and playlists, ready to download"
+                }
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Explore", style = MaterialTheme.typography.headlineLarge)
-                    Text(
-                        text = when {
-                            personalised -> "Picked for you from what you listen to"
-                            recommendations.isRefreshing -> "Finding songs for you…"
-                            state.charts.chartDate.isNotBlank() -> "Live charts (${state.charts.chartDate}) & playlists"
-                            else -> "Charts and playlists, ready to download"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PurpleSoft
-                    )
-                }
-                IconButton(onClick = { onLoadExplore(true) }) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh explore", tint = TextSecondary)
-                }
+                GlassCircleButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = "Refresh explore",
+                    onClick = { onLoadExplore(true) },
+                    spinning = recommendations.isRefreshing || state.isLoading
+                )
             }
         }
 
@@ -154,6 +159,7 @@ fun ExploreScreen(
                     ExploreHighlightCarousel(
                         title = row.title,
                         subtitle = row.subtitle,
+                        icon = if (row.id == "made_for_you") Icons.Rounded.WaterDrop else Icons.Rounded.Waves,
                         items = row.items.map { it.toHighlight(badgeFor(row.id)) },
                         isLoading = false,
                         downloadedBySpotifyId = downloadedBySpotifyId,
@@ -179,26 +185,23 @@ fun ExploreScreen(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircularProgressIndicator(color = PurpleGlow, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(color = palette.accentGlow, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text("Finding songs for you…", color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                    Text("Finding songs for you…", style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
 
         if (showCharts && recommendations.hasLoaded) {
             item(key = "cold_start_hint") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(PurpleDeep.copy(alpha = 0.55f))
-                        .border(1.dp, PurplePrimary.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                GlassCard(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    corner = 22.dp,
+                    water = 0.18f,
+                    seed = 5,
+                    contentPadding = 14.dp
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = PurpleGlow, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = palette.accentGlow, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(12.dp))
                     Text(
                         text = if (recommendations.isColdStart) {
@@ -207,151 +210,114 @@ fun ExploreScreen(
                             "Your picks are on the way. Meanwhile, here's what's popular (tap refresh to try again)."
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextPrimary
+                        color = palette.textPrimary
                     )
                 }
             }
         }
 
         if (showCharts) {
-        // Curated Spotify Playlists Carousel
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Rounded.Explore, null, tint = PurpleSoft, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Featured playlists", style = MaterialTheme.typography.headlineMedium)
-            }
-
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(state.curatedPlaylists, key = { it.id }) { pl ->
-                    Column(
-                        modifier = Modifier
-                            .width(150.dp)
-                            .clickable { onOpenCollectionPreview(pl.spotifyUrl) }
-                    ) {
-                        ArtworkImage(
-                            uri = pl.coverUrl.ifBlank { null },
-                            contentDescription = pl.title,
-                            modifier = Modifier.size(150.dp),
-                            cornerRadius = 12.dp,
-                            iconSize = 44.dp
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = pl.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (pl.trackCount > 0) "${pl.trackCount} tracks • Tap to import" else pl.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PurpleSoft,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-
-        // Top Albums Carousel (from Spotify Charts)
-        if (state.charts.topAlbums.isNotEmpty()) {
-            item {
-                Text(
-                    text = "Global Top Albums",
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp)
-                )
+            // Curated Spotify playlists
+            item(key = "featured") {
+                SectionHeader(title = "Featured playlists", icon = Icons.Rounded.Explore, subtitle = "Tap one to look inside and import")
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    items(state.charts.topAlbums.take(20), key = { it.albumId }) { alb ->
-                        Column(
-                            modifier = Modifier
-                                .width(142.dp)
-                                .clickable { onOpenCollectionPreview(alb.spotifyUrl) }
-                        ) {
-                            ArtworkImage(
-                                uri = alb.coverUrl,
-                                contentDescription = alb.title,
-                                modifier = Modifier.size(142.dp),
-                                cornerRadius = 10.dp
+                    items(state.curatedPlaylists, key = { it.id }) { pl ->
+                        Column(Modifier.width(146.dp)) {
+                            ArtTile(
+                                artUri = pl.coverUrl.ifBlank { null },
+                                contentDescription = pl.title,
+                                modifier = Modifier.size(146.dp),
+                                corner = 20.dp,
+                                seed = pl.id.hashCode(),
+                                onClick = { onOpenCollectionPreview(pl.spotifyUrl) }
                             )
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(8.dp))
+                            Text(pl.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                text = "#${alb.rank} ${alb.title}",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = alb.artist,
+                                text = if (pl.trackCount > 0) "${pl.trackCount} tracks  •  Tap to import" else pl.subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = palette.textSecondary,
+                                maxLines = 1
                             )
                         }
                     }
                 }
             }
-        }
 
-        // Global Top 50 Songs Chart
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Global Top 50",
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.weight(1f)
-                )
-                if (state.isLoading) {
-                    CircularProgressIndicator(color = PurpleGlow, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                }
-            }
-        }
-
-        if (state.error != null && state.charts.topTracks.isEmpty()) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ObsidianSurface)
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
-                        .padding(14.dp)
-                ) {
-                    Text("Couldn't load live charts: ${state.error}", color = StatusError, style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = { onLoadExplore(true) }) {
-                        Text("Retry", color = PurpleSoft)
+            // Top albums (Spotify charts)
+            if (state.charts.topAlbums.isNotEmpty()) {
+                item(key = "top_albums") {
+                    SectionHeader(title = "Global Top Albums", icon = Icons.Rounded.Album)
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(state.charts.topAlbums.take(20), key = { it.albumId }) { alb ->
+                            Column(Modifier.width(136.dp)) {
+                                ArtTile(
+                                    artUri = alb.coverUrl,
+                                    contentDescription = alb.title,
+                                    modifier = Modifier.size(136.dp),
+                                    corner = 20.dp,
+                                    badge = "#${alb.rank}",
+                                    seed = alb.albumId.hashCode(),
+                                    onClick = { onOpenCollectionPreview(alb.spotifyUrl) }
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(alb.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(alb.artist, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        items(state.charts.topTracks, key = { "chart_${it.trackId}_${it.rank}" }) { item ->
-            val localMatch = downloadedBySpotifyId[item.trackId]
-            val isQueued = item.trackId in activeSpotifyIds
+            // Global Top 50 songs
+            item(key = "top50_header") {
+                Box {
+                    SectionHeader(title = "Global Top 50", icon = Icons.Rounded.GraphicEq)
+                    if (state.isLoading) {
+                        CircularProgressIndicator(
+                            color = palette.accentGlow,
+                            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 22.dp, top = 10.dp).size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                    }
+                }
+            }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
+            if (state.error != null && state.charts.topTracks.isEmpty()) {
+                item(key = "charts_error") {
+                    GlassCard(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        corner = 22.dp,
+                        water = 0.15f,
+                        contentPadding = 14.dp
+                    ) {
+                        Text(
+                            "Couldn't load live charts: ${state.error}",
+                            color = palette.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        GlassPill(text = "Retry", onClick = { onLoadExplore(true) }, selected = true, height = 40.dp)
+                    }
+                }
+            }
+
+            itemsIndexed(state.charts.topTracks, key = { _, it -> "chart_${it.trackId}_${it.rank}" }) { index, item ->
+                val localMatch = downloadedBySpotifyId[item.trackId]
+                val isQueued = item.trackId in activeSpotifyIds
+                ChartRow(
+                    item = item,
+                    showDivider = index > 0,
+                    localMatch = localMatch,
+                    isQueued = isQueued,
+                    onClick = {
                         if (localMatch != null) {
                             onPlayTrack(localMatch, downloadedTracks)
                         } else {
@@ -366,60 +332,80 @@ fun ExploreScreen(
                                 )
                             )
                         }
-                    }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${item.rank}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (item.rank <= 3) PurpleGlow else TextSecondary,
-                    modifier = Modifier.width(28.dp)
+                    },
+                    onPlay = { localMatch?.let { onPlayTrack(it, downloadedTracks) } },
+                    onDownload = { onDownloadChartTrack(item) }
                 )
-                ArtworkImage(
-                    uri = item.coverUrl,
-                    contentDescription = item.title,
-                    modifier = Modifier.size(50.dp),
-                    cornerRadius = 8.dp
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (localMatch != null) PurpleSoft else TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = item.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                when {
-                    localMatch != null -> {
-                        IconButton(onClick = { onPlayTrack(localMatch, downloadedTracks) }) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = PurpleGlow)
-                        }
-                    }
-                    isQueued -> {
-                        CircularProgressIndicator(
-                            color = PurpleGlow,
-                            modifier = Modifier.padding(12.dp).size(20.dp),
-                            strokeWidth = 2.dp
-                        )
-                    }
-                    else -> {
-                        IconButton(onClick = { onDownloadChartTrack(item) }) {
-                            Icon(Icons.Rounded.Download, contentDescription = "Download", tint = PurpleSoft)
-                        }
-                    }
-                }
             }
-        }
         } // showCharts
+    }
+}
+
+/** One Global Top 50 row: rank, art, title/artist and play / queued / download. */
+@Composable
+private fun ChartRow(
+    item: ChartTrackItem,
+    showDivider: Boolean,
+    localMatch: TrackEntity?,
+    isQueued: Boolean,
+    onClick: () -> Unit,
+    onPlay: () -> Unit,
+    onDownload: () -> Unit
+) {
+    val palette = Aqua
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (showDivider) Modifier.drawBehind {
+                    drawLine(palette.divider, Offset(16.dp.toPx(), 0f), Offset(size.width - 16.dp.toPx(), 0f), strokeWidth = 1f)
+                } else Modifier
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "${item.rank}",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = if (item.rank <= 3) FontWeight.ExtraBold else FontWeight.SemiBold,
+            color = if (item.rank <= 3) palette.accentGlow else palette.textSecondary,
+            modifier = Modifier.width(30.dp)
+        )
+        ArtworkImage(
+            uri = item.coverUrl,
+            contentDescription = item.title,
+            modifier = Modifier.size(50.dp),
+            cornerRadius = 10.dp
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (localMatch != null) palette.accentSoft else palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(item.artist, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(8.dp))
+        when {
+            localMatch != null -> GlassPlayBubble(onClick = onPlay, size = 36.dp)
+            isQueued -> QueuedBubble(size = 36.dp)
+            else -> GlassPlayBubble(onClick = onDownload, size = 36.dp, icon = Icons.Rounded.Download, contentDescription = "Download")
+        }
+    }
+}
+
+/** Glass bubble with a spinner, for songs already downloading. */
+@Composable
+private fun QueuedBubble(size: Dp) {
+    Box(
+        modifier = Modifier.size(size).glass(CircleShape, water = 0f, bubbles = false),
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator(color = Aqua.accentGlow, modifier = Modifier.size(size * 0.45f), strokeWidth = 2.dp)
     }
 }
 
@@ -449,31 +435,31 @@ private fun ScoredRec.toHighlight(badge: String): ExploreTrackHighlight {
 /** Songs the user plays the most (already on the phone): one tap plays them, works offline. */
 @Composable
 private fun HeavyRotationRow(tracks: List<TrackEntity>, onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit) {
-    Column(modifier = Modifier.padding(top = 18.dp)) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-            Text("Your heavy rotation", style = MaterialTheme.typography.headlineMedium)
-            Text("The songs you keep coming back to", style = MaterialTheme.typography.bodySmall, color = PurpleSoft)
-        }
-        Spacer(Modifier.height(8.dp))
+    Column {
+        SectionHeader(
+            title = "Your heavy rotation",
+            icon = Icons.Rounded.Repeat,
+            subtitle = "The songs you keep coming back to"
+        )
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             items(tracks.take(15), key = { "heavy_${it.trackId}" }) { track ->
-                Column(
-                    modifier = Modifier
-                        .width(136.dp)
-                        .clickable { onPlayTrack(track, tracks) }
-                ) {
-                    ArtworkImage(
-                        uri = track.artworkUri,
+                Column(Modifier.width(132.dp)) {
+                    ArtTile(
+                        artUri = track.artworkUri,
                         contentDescription = track.title,
-                        modifier = Modifier.size(136.dp),
-                        cornerRadius = 10.dp
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(track.title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        modifier = Modifier.size(132.dp),
+                        corner = 20.dp,
+                        seed = track.trackId.hashCode(),
+                        onClick = { onPlayTrack(track, tracks) }
+                    ) {
+                        GlassPlayBubble(onClick = { onPlayTrack(track, tracks) }, size = 34.dp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, color = Aqua.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -672,25 +658,26 @@ private fun ExploreHighlightCarousel(
     onPreviewTrack: (PreviewTrackRequest) -> Unit,
     onDownloadHighlight: (ExploreTrackHighlight) -> Unit,
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
-    onNotInterested: ((ExploreTrackHighlight) -> Unit)? = null
+    onNotInterested: ((ExploreTrackHighlight) -> Unit)? = null,
+    icon: ImageVector = Icons.Rounded.Waves
 ) {
     var menuForId by remember { mutableStateOf<String?>(null) }
-    Column(modifier = Modifier.padding(top = 18.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.headlineMedium)
-                Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = PurpleSoft)
-            }
+    val palette = Aqua
+    // Dark mockup: art + text share one chrome frame. Light: art tile, text underneath.
+    val framed = !palette.isLight
+    // Unframed (light): small bottom corners so the press clip never cuts the text lines
+    val cardShape = if (framed) RoundedCornerShape(22.dp) else RoundedCornerShape(18.dp, 18.dp, 6.dp, 6.dp)
+    Column {
+        Box {
+            SectionHeader(title = title, icon = icon, subtitle = subtitle)
             if (isLoading) {
-                CircularProgressIndicator(color = PurpleGlow, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(
+                    color = palette.accentGlow,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 22.dp, top = 10.dp).size(18.dp),
+                    strokeWidth = 2.dp
+                )
             }
         }
-        Spacer(Modifier.height(8.dp))
 
         if (items.isNotEmpty()) {
             LazyRow(
@@ -700,119 +687,93 @@ private fun ExploreHighlightCarousel(
                 items(items, key = { "${albumLabel}_${it.id}" }) { song ->
                     val localMatch = downloadedBySpotifyId[song.id]
                     val isQueued = song.id in activeSpotifyIds
+                    val open = {
+                        if (localMatch != null) {
+                            onPlayTrack(localMatch, downloadedTracks)
+                        } else {
+                            onPreviewTrack(
+                                PreviewTrackRequest(
+                                    id = song.id,
+                                    title = song.title,
+                                    artist = song.artist,
+                                    album = albumLabel,
+                                    coverUrl = song.coverUrl,
+                                    durationMs = song.durationMs,
+                                    sourceUrl = song.sourceUrl
+                                )
+                            )
+                        }
+                    }
+                    val longPress: (() -> Unit)? = if (onNotInterested != null && localMatch == null) {
+                        { menuForId = song.id }
+                    } else null
                     Box {
-                    Column(
-                        modifier = Modifier
-                            .width(152.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ObsidianSurfaceElevated)
-                            .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
-                            .combinedClickable(
-                                onLongClick = if (onNotInterested != null && localMatch == null) {
-                                    { menuForId = song.id }
-                                } else null,
-                                onClick = {
-                                    if (localMatch != null) {
-                                        onPlayTrack(localMatch, downloadedTracks)
-                                    } else {
-                                        onPreviewTrack(
-                                            PreviewTrackRequest(
-                                                id = song.id,
-                                                title = song.title,
-                                                artist = song.artist,
-                                                album = albumLabel,
-                                                coverUrl = song.coverUrl,
-                                                durationMs = song.durationMs,
-                                                sourceUrl = song.sourceUrl
-                                            )
-                                        )
-                                    }
-                                }
-                            )
-                            .padding(8.dp)
-                    ) {
-                        Box {
-                            ArtworkImage(
-                                uri = song.coverUrl.ifBlank { null },
+                        Column(
+                            modifier = Modifier
+                                .width(if (framed) 140.dp else 132.dp)
+                                .then(
+                                    if (framed) Modifier.glass(cardShape, water = 0f, bubbles = false, seed = song.id.hashCode(), pressable = true)
+                                    else Modifier
+                                )
+                                .clip(cardShape)
+                                .combinedClickable(onClick = open, onLongClick = longPress)
+                                .padding(if (framed) 6.dp else 0.dp)
+                        ) {
+                            ArtTile(
+                                artUri = song.coverUrl.ifBlank { null },
                                 contentDescription = song.title,
-                                modifier = Modifier.size(136.dp),
-                                cornerRadius = 8.dp
-                            )
-                            Text(
-                                text = song.badgeLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = PurpleBadgeText,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(6.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(PurpleDeep.copy(alpha = 0.9f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(6.dp)
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(ObsidianBg.copy(alpha = 0.85f))
-                                    .clickable(enabled = !isQueued) {
-                                        if (localMatch != null) onPlayTrack(localMatch, downloadedTracks)
-                                        else onDownloadHighlight(song)
-                                    },
-                                contentAlignment = Alignment.Center
+                                modifier = Modifier.size(if (framed) 128.dp else 132.dp),
+                                corner = 18.dp,
+                                badge = song.badgeLabel,
+                                seed = song.id.hashCode(),
+                                pressable = !framed
                             ) {
                                 when {
-                                    isQueued -> CircularProgressIndicator(
-                                        color = PurpleGlow,
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp
+                                    isQueued -> QueuedBubble(size = 34.dp)
+                                    localMatch != null -> GlassPlayBubble(
+                                        onClick = { onPlayTrack(localMatch, downloadedTracks) },
+                                        size = 34.dp
                                     )
-                                    localMatch != null -> Icon(
-                                        Icons.Rounded.PlayArrow,
-                                        contentDescription = "Play",
-                                        tint = PurpleGlow,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    else -> Icon(
-                                        Icons.Rounded.Download,
-                                        contentDescription = "Download",
-                                        tint = PurpleSoft,
-                                        modifier = Modifier.size(17.dp)
+                                    else -> GlassPlayBubble(
+                                        onClick = { onDownloadHighlight(song) },
+                                        size = 34.dp,
+                                        icon = Icons.Rounded.Download,
+                                        contentDescription = "Download"
                                     )
                                 }
                             }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = if (song.rank > 0 && title.startsWith("Most Played")) "#${song.rank} ${song.title}" else song.title,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = song.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = menuForId == song.id,
-                        onDismissRequest = { menuForId = null },
-                        modifier = Modifier.background(ObsidianSurfaceElevated)
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Not interested", color = TextPrimary) },
-                            leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null, tint = TextSecondary) },
-                            onClick = {
-                                menuForId = null
-                                onNotInterested?.invoke(song)
+                            Spacer(Modifier.height(8.dp))
+                            Column(Modifier.padding(horizontal = if (framed) 4.dp else 2.dp)) {
+                                Text(
+                                    text = if (song.rank > 0 && title.startsWith("Most Played")) "#${song.rank} ${song.title}" else song.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = song.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                        )
-                    }
+                            if (framed) Spacer(Modifier.height(4.dp))
+                        }
+                        DropdownMenu(
+                            expanded = menuForId == song.id,
+                            onDismissRequest = { menuForId = null },
+                            modifier = Modifier.background(palette.surfaceElevated)
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Not interested", color = palette.textPrimary) },
+                                leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null, tint = palette.textSecondary) },
+                                onClick = {
+                                    menuForId = null
+                                    onNotInterested?.invoke(song)
+                                }
+                            )
+                        }
                     }
                 }
             }

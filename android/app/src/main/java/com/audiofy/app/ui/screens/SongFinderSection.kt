@@ -65,6 +65,7 @@ import com.audiofy.app.ui.theme.PurpleSoft
 import com.audiofy.app.ui.theme.StatusError
 import com.audiofy.app.ui.theme.TextPrimary
 import com.audiofy.app.ui.theme.TextSecondary
+import com.audiofy.app.ui.glass.glass
 
 /** "Song finder" body for the Search tab: actions, progress, the identified song and its YouTube match. */
 internal fun LazyListScope.songFinderItems(
@@ -195,9 +196,8 @@ private fun NoMatchCard(message: String, onSearchWords: (String) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(16.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(ObsidianSurfaceElevated)
-            .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
+            .glass(RoundedCornerShape(22.dp), water = 0.12f, bubbles = false)
+            .clip(RoundedCornerShape(22.dp))
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

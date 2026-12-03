@@ -36,9 +36,14 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.ui.graphics.Color
+import com.audiofy.app.ui.glass.AquaBackground
+import com.audiofy.app.ui.glass.GlassNavBar
+import com.audiofy.app.ui.glass.NavItem
+import com.audiofy.app.ui.glass.rememberEffects
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -116,8 +121,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val themeId by viewModel.themeId.collectAsStateWithLifecycle()
             val palette = AudiofyPalettes.byId(themeId)
+            val reduceEffects by viewModel.reduceEffects.collectAsStateWithLifecycle()
             LaunchedEffect(palette) { applySystemBars(palette) }
-            AudiofyTheme(palette = palette) {
+            AudiofyTheme(palette = palette, effects = rememberEffects(reduceEffects)) {
                 AudiofyRoot(
                     viewModel = viewModel,
                     pendingSharedUrl = pendingSharedSpotifyUrl.value,
@@ -127,12 +133,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Transparent bars: the water background runs under the status and navigation bars. */
     private fun applySystemBars(palette: AudiofyPalette) {
-        val status = palette.bg.toArgb()
-        val nav = palette.surface.toArgb()
+        val clear = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(
-            statusBarStyle = if (palette.isLight) SystemBarStyle.light(status, status) else SystemBarStyle.dark(status),
-            navigationBarStyle = if (palette.isLight) SystemBarStyle.light(nav, nav) else SystemBarStyle.dark(nav)
+            statusBarStyle = if (palette.isLight) SystemBarStyle.light(clear, clear) else SystemBarStyle.dark(clear),
+            navigationBarStyle = if (palette.isLight) SystemBarStyle.light(clear, clear) else SystemBarStyle.dark(clear)
         )
     }
 
@@ -317,6 +323,8 @@ fun AudiofyRoot(
     val spotifyPreview by viewModel.spotifyPreview.collectAsStateWithLifecycle()
     val exploreState by viewModel.exploreState.collectAsStateWithLifecycle()
     val recommendations by viewModel.recommendations.collectAsStateWithLifecycle()
+    val searchDiscovery by viewModel.searchDiscovery.collectAsStateWithLifecycle()
+    val reduceEffectsSetting by viewModel.reduceEffects.collectAsStateWithLifecycle()
     val mostPlayed by viewModel.mostPlayed.collectAsStateWithLifecycle()
     val onlineSearchState by viewModel.onlineSearchState.collectAsStateWithLifecycle()
     val searchEngineMode by viewModel.searchEngineMode.collectAsStateWithLifecycle()
@@ -358,15 +366,14 @@ fun AudiofyRoot(
         tracksForPlaylistDialog = emptyList()
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(ObsidianBg)) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        AquaBackground()
         Scaffold(
-            containerColor = ObsidianBg,
+            containerColor = Color.Transparent,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 Column(
-                    modifier = Modifier
-                        .background(ObsidianSurface)
-                        .navigationBarsPadding()
+                    modifier = Modifier.navigationBarsPadding()
                 ) {
                     availableUpdate?.let { update ->
                         UpdateBanner(
@@ -404,29 +411,18 @@ fun AudiofyRoot(
                         )
                     }
 
-                    NavigationBar(containerColor = ObsidianSurface) {
-                        BottomTab.entries.forEach { tab ->
-                            val icon = when (tab) {
-                                BottomTab.HOME -> Icons.Rounded.Home
-                                BottomTab.EXPLORE -> Icons.Rounded.Explore
-                                BottomTab.SEARCH -> Icons.Rounded.Search
-                                BottomTab.LIBRARY -> Icons.Rounded.LibraryMusic
+                    GlassNavBar(
+                        items = BottomTab.entries.map { tab ->
+                            when (tab) {
+                                BottomTab.HOME -> NavItem(tab.label, Icons.Outlined.Home, Icons.Rounded.Home)
+                                BottomTab.EXPLORE -> NavItem(tab.label, Icons.Outlined.Explore, Icons.Rounded.Explore)
+                                BottomTab.SEARCH -> NavItem(tab.label, Icons.Rounded.Search, Icons.Rounded.Search)
+                                BottomTab.LIBRARY -> NavItem(tab.label, Icons.Outlined.LibraryMusic, Icons.Rounded.LibraryMusic)
                             }
-                            NavigationBarItem(
-                                selected = navState.selectedTab == tab,
-                                onClick = { navState.selectTab(tab) },
-                                icon = { Icon(icon, contentDescription = tab.label) },
-                                label = { Text(tab.label) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = PurpleGlow,
-                                    selectedTextColor = TextPrimary,
-                                    indicatorColor = PurplePrimary.copy(alpha = 0.22f),
-                                    unselectedIconColor = TextMuted,
-                                    unselectedTextColor = TextMuted
-                                )
-                            )
-                        }
-                    }
+                        },
+                        selectedIndex = navState.selectedTab.ordinal,
+                        onSelect = { navState.selectTab(BottomTab.entries[it]) }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -548,6 +544,8 @@ fun AudiofyRoot(
                                 onPlayTrack = viewModel::playTrack,
                                 searchSuggestions = searchSuggestions,
                                 onSuggestionClick = viewModel::searchSuggestion,
+                                discovery = searchDiscovery,
+                                onSearchShown = viewModel::onSearchShown,
                                 finderInput = finderInput,
                                 finderState = finderState,
                                 onFinderInputChange = viewModel::updateFinderInput,
@@ -572,7 +570,9 @@ fun AudiofyRoot(
                                 onOpenCollection = { type, value, label ->
                                     navState.navigateInActiveTab(AppDestination.CollectionDetail(type, value, label))
                                 },
-                                onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) }
+                                onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) },
+                                onPlayPlaylist = { id, shuffle -> viewModel.playPlaylist(id, shuffle) },
+                                onPlayAllSongs = { shuffle -> viewModel.playQueue(allTracks, shuffle = shuffle) }
                             )
                         }
 
@@ -666,6 +666,8 @@ fun AudiofyRoot(
                             onRescanNow = viewModel::rescanStorage,
                             selectedThemeId = themeId,
                             onThemeChange = viewModel::setThemeId,
+                            reduceEffects = reduceEffectsSetting,
+                            onReduceEffectsChange = viewModel::setReduceEffects,
                             onOpenFeedback = { type -> feedbackRequest = type to 0 },
                             onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
                             onOpenLink = openLink,

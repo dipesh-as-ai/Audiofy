@@ -1,11 +1,7 @@
 package com.audiofy.app.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,21 +15,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,33 +37,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.audiofy.app.data.model.AlbumSummary
 import com.audiofy.app.data.local.DownloadJobEntity
 import com.audiofy.app.data.local.PlaylistWithCount
 import com.audiofy.app.data.local.TrackEntity
-import com.audiofy.app.data.model.AlbumSummary
-import com.audiofy.app.data.model.PlaylistSource
-import com.audiofy.app.ui.components.ArtworkImage
 import com.audiofy.app.ui.components.DeleteTracksConfirmDialog
 import com.audiofy.app.ui.components.MultiSelectActionBar
 import com.audiofy.app.ui.components.TrackRow
-import com.audiofy.app.ui.theme.ObsidianBg
-import com.audiofy.app.ui.theme.OnAccent
-import com.audiofy.app.ui.theme.ObsidianBorder
-import com.audiofy.app.ui.theme.ObsidianSurface
-import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
-import com.audiofy.app.ui.theme.PurpleBadgeText
-import com.audiofy.app.ui.theme.PurpleDeep
-import com.audiofy.app.ui.theme.PurpleGlow
-import com.audiofy.app.ui.theme.PurpleHeaderGlow
-import com.audiofy.app.ui.theme.PurplePrimary
-import com.audiofy.app.ui.theme.PurpleSoft
-import com.audiofy.app.ui.theme.TextPrimary
-import com.audiofy.app.ui.theme.TextSecondary
+import com.audiofy.app.ui.glass.ArtTile
+import com.audiofy.app.ui.glass.GlassCard
+import com.audiofy.app.ui.glass.GlassCircleButton
+import com.audiofy.app.ui.glass.GlassPill
+import com.audiofy.app.ui.glass.GlassPlayBubble
+import com.audiofy.app.ui.glass.ScreenHeader
+import com.audiofy.app.ui.glass.SectionHeader
+import com.audiofy.app.ui.theme.Aqua
 import java.util.Calendar
 
 @Composable
@@ -113,216 +101,153 @@ fun HomeScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(PurpleHeaderGlow.copy(alpha = 0.42f), ObsidianBg, ObsidianBg),
-                    startY = 0f,
-                    endY = 650f
-                )
-            ),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = greeting,
-                        style = MaterialTheme.typography.headlineLarge
-                    )
-                }
-
-                if (activeDownloads.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(PurpleDeep)
-                            .border(1.dp, PurplePrimary.copy(alpha = 0.5f), CircleShape)
-                            .clickable(onClick = onOpenDownloadsScreen)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Rounded.Download,
-                            contentDescription = "Active downloads",
-                            tint = PurpleSoft,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "${activeDownloads.size}",
-                            color = PurpleBadgeText,
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                } else {
-                    IconButton(onClick = onOpenDownloadsScreen) {
-                        Icon(Icons.Rounded.Download, contentDescription = "Downloads", tint = TextSecondary)
-                    }
-                }
-
-                IconButton(onClick = onRescanStorage) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Scan storage",
-                        tint = if (isScanning) PurpleGlow else TextSecondary
-                    )
-                }
-
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = TextSecondary)
-                }
+        item(key = "home_header") {
+            ScreenHeader(title = greeting) {
+                GlassCircleButton(
+                    icon = Icons.Rounded.Download,
+                    contentDescription = if (activeDownloads.isNotEmpty()) "Active downloads" else "Downloads",
+                    onClick = onOpenDownloadsScreen,
+                    badge = activeDownloads.size.takeIf { it > 0 }?.toString()
+                )
+                GlassCircleButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = "Scan storage",
+                    onClick = onRescanStorage,
+                    spinning = isScanning
+                )
+                GlassCircleButton(
+                    icon = Icons.Rounded.Settings,
+                    contentDescription = "Settings",
+                    onClick = onOpenSettings
+                )
             }
         }
 
         if (!hasStoragePermission) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(PurpleDeep.copy(alpha = 0.7f))
-                        .border(1.dp, PurplePrimary.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                        .padding(16.dp)
+            item(key = "home_permission") {
+                GlassCard(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = 16.dp,
+                    seed = 5
                 ) {
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.FolderOpen, null, tint = PurpleSoft)
+                            Icon(Icons.Rounded.FolderOpen, null, tint = Aqua.accentGlow)
                             Spacer(Modifier.width(8.dp))
-                            Text(
-                                "Detect Music on Internal Storage",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TextPrimary
-                            )
+                            Text("Detect Music on Internal Storage", style = MaterialTheme.typography.titleMedium)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "Grant audio access so Audiofy can auto-detect and organize MP3/M4A songs from your device.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PurpleBadgeText
+                            style = MaterialTheme.typography.bodyMedium
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Button(
-                            onClick = onRequestStoragePermission,
-                            colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
-                        ) {
-                            Text("Allow Audio Access", color = OnAccent)
-                        }
+                        Spacer(Modifier.height(12.dp))
+                        GlassPill(text = "Allow Audio Access", onClick = onRequestStoragePermission, selected = true)
                     }
                 }
             }
         }
 
-        // 2-Column Spotify-style Quick Picks Grid
+        // Quick picks: 2-column glass pills with an icon (no artwork), as in the mockup
         val quickPlaylists = allPlaylists.take(6)
         if (quickPlaylists.isNotEmpty()) {
-            item {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            item(key = "home_quick") {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     quickPlaylists.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             pair.forEach { pl ->
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(54.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(ObsidianSurfaceElevated)
-                                        .clickable { onOpenPlaylist(pl.playlist.playlistId) },
-                                    verticalAlignment = Alignment.CenterVertically
+                                // Light: white glass. Dark: liquid-silver chrome with dark text (mockup)
+                                val chrome = !Aqua.isLight
+                                val onCard = if (chrome) Aqua.onPill else Aqua.textPrimary
+                                GlassCard(
+                                    modifier = Modifier.weight(1f).height(66.dp),
+                                    corner = 22.dp,
+                                    water = 0.3f,
+                                    seed = pl.playlist.playlistId.hashCode(),
+                                    onClick = { onOpenPlaylist(pl.playlist.playlistId) },
+                                    contentPadding = 12.dp,
+                                    selected = chrome
                                 ) {
-                                    ArtworkImage(
-                                        uri = pl.playlist.coverImagePath,
-                                        contentDescription = pl.playlist.name,
-                                        modifier = Modifier.size(54.dp),
-                                        cornerRadius = 0.dp
+                                    Icon(
+                                        quickPickIcon(pl.playlist.name),
+                                        contentDescription = null,
+                                        tint = if (chrome) onCard else Aqua.accentGlow,
+                                        modifier = Modifier.size(28.dp)
                                     )
+                                    Spacer(Modifier.width(12.dp))
                                     Text(
                                         text = pl.playlist.name,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, lineHeight = 17.sp),
+                                        color = onCard,
                                         maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            if (pair.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
+                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
             }
         }
 
-        // Imported Spotify Playlists Carousel
         if (importedPlaylists.isNotEmpty()) {
-            item {
-                SectionHeader(
-                    title = "Imported Playlists",
-                    actionLabel = "See all",
-                    onAction = onOpenDownloadedTab
-                )
+            item(key = "home_imported") {
+                SectionHeader(title = "Imported Playlists", actionLabel = "See all", onAction = onOpenDownloadedTab)
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     items(importedPlaylists, key = { it.playlist.playlistId }) { pl ->
-                        Column(
-                            modifier = Modifier
-                                .width(146.dp)
-                                .clickable { onOpenPlaylist(pl.playlist.playlistId) }
-                        ) {
-                            ArtworkImage(
-                                uri = pl.playlist.coverImagePath,
+                        Column(Modifier.width(150.dp)) {
+                            ArtTile(
+                                artUri = pl.playlist.coverImagePath,
                                 contentDescription = pl.playlist.name,
-                                modifier = Modifier.size(146.dp),
-                                cornerRadius = 10.dp,
-                                iconSize = 40.dp
-                            )
-                            Spacer(Modifier.height(6.dp))
+                                modifier = Modifier.size(150.dp),
+                                seed = pl.playlist.playlistId.hashCode(),
+                                onClick = { onOpenPlaylist(pl.playlist.playlistId) }
+                            ) {
+                                GlassPlayBubble(
+                                    onClick = { onOpenPlaylist(pl.playlist.playlistId) },
+                                    contentDescription = "Open ${pl.playlist.name}"
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
                             Text(
                                 text = pl.playlist.name,
                                 style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val sourceLabel = "Imported"
                             Text(
-                                text = "${pl.trackCount} songs • $sourceLabel",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = PurpleSoft,
+                                text = "${pl.trackCount} songs  •  Imported",
+                                style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 1
                             )
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(4.dp))
             }
         }
 
-        // Downloaded Songs Section
         if (downloadedTracks.isNotEmpty()) {
-            item {
+            item(key = "home_downloads_header") {
                 SectionHeader(
                     title = "Downloaded Songs",
+                    icon = Icons.Rounded.Download,
                     actionLabel = "See all (${downloadedTracks.size})",
                     onAction = onOpenDownloadedTab
                 )
             }
             if (selectionMode) {
-                item {
+                item(key = "home_select_bar") {
                     MultiSelectActionBar(
                         selectedCount = selectedTrackIds.count { id -> homePreviewDownloads.any { it.trackId == id } },
                         totalCount = homePreviewDownloads.size,
@@ -333,7 +258,7 @@ fun HomeScreen(
                     )
                 }
             }
-            items(homePreviewDownloads, key = { "dl_${it.trackId}" }) { track ->
+            itemsIndexed(homePreviewDownloads, key = { _, t -> "dl_${t.trackId}" }) { index, track ->
                 val isSelected = track.trackId in selectedTrackIds
                 TrackRow(
                     track = track,
@@ -342,110 +267,70 @@ fun HomeScreen(
                     isSelected = isSelected,
                     onClick = {
                         if (selectionMode) {
-                            selectedTrackIds = if (isSelected) {
-                                selectedTrackIds - track.trackId
-                            } else {
-                                selectedTrackIds + track.trackId
-                            }
+                            selectedTrackIds = if (isSelected) selectedTrackIds - track.trackId else selectedTrackIds + track.trackId
                         } else {
                             onPlayTrack(track, downloadedTracks)
                         }
                     },
-                    onLongClick = {
-                        selectedTrackIds = selectedTrackIds + track.trackId
-                    },
+                    onLongClick = { selectedTrackIds = selectedTrackIds + track.trackId },
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
                     onAddToPlaylist = { onAddToPlaylist(track) },
-                                onShare = { onShareTrack(track) }
+                    onShare = { onShareTrack(track) },
+                    showDivider = index > 0
                 )
             }
         }
 
-        // Recently Played Carousel
         if (recentlyPlayed.isNotEmpty()) {
-            item {
-                SectionHeader(title = "Jump Back In")
+            item(key = "home_recent") {
+                SectionHeader(title = "Jump Back In", icon = Icons.Rounded.History)
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     items(recentlyPlayed, key = { "rp_${it.trackId}" }) { track ->
-                        Column(
-                            modifier = Modifier
-                                .width(132.dp)
-                                .clickable { onPlayTrack(track, recentlyPlayed) }
-                        ) {
-                            Box {
-                                ArtworkImage(
-                                    uri = track.artworkUri,
-                                    contentDescription = track.title,
-                                    modifier = Modifier.size(132.dp),
-                                    cornerRadius = 10.dp,
-                                    iconSize = 36.dp
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(6.dp)
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(PurplePrimary),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.PlayArrow, null, tint = OnAccent, modifier = Modifier.size(20.dp))
-                                }
+                        Column(Modifier.width(136.dp)) {
+                            ArtTile(
+                                artUri = track.artworkUri,
+                                contentDescription = track.title,
+                                modifier = Modifier.size(136.dp),
+                                corner = 20.dp,
+                                seed = track.trackId.hashCode(),
+                                onClick = { onPlayTrack(track, recentlyPlayed) }
+                            ) {
+                                GlassPlayBubble(onClick = { onPlayTrack(track, recentlyPlayed) }, size = 36.dp)
                             }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = track.title,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = track.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
             }
         }
 
-        // Local Albums Carousel
         if (albums.isNotEmpty()) {
-            item {
-                SectionHeader(title = "Device Albums")
+            item(key = "home_albums") {
+                SectionHeader(title = "Device Albums", icon = Icons.Rounded.Album)
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     items(albums.take(15), key = { it.albumName }) { album ->
-                        Column(
-                            modifier = Modifier
-                                .width(136.dp)
-                                .clickable { onOpenAlbum(album.albumName) }
-                        ) {
-                            ArtworkImage(
-                                uri = album.artworkUri,
+                        Column(Modifier.width(136.dp)) {
+                            ArtTile(
+                                artUri = album.artworkUri,
                                 contentDescription = album.albumName,
                                 modifier = Modifier.size(136.dp),
-                                cornerRadius = 10.dp,
-                                iconSize = 36.dp
+                                corner = 20.dp,
+                                seed = album.albumName.hashCode(),
+                                onClick = { onOpenAlbum(album.albumName) }
                             )
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(8.dp))
+                            Text(album.albumName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                text = album.albumName,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${album.artistName} • ${album.trackCount}",
+                                "${album.artistName} • ${album.trackCount}",
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -455,6 +340,8 @@ fun HomeScreen(
                 }
             }
         }
+
+        item(key = "home_bottom_space") { Spacer(Modifier.fillMaxWidth().height(8.dp)) }
     }
 
     if (showDeleteConfirm) {
@@ -475,27 +362,13 @@ fun HomeScreen(
     }
 }
 
-@Composable
-private fun SectionHeader(
-    title: String,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.weight(1f)
-        )
-        if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction) {
-                Text(actionLabel, color = PurpleSoft, fontWeight = FontWeight.SemiBold)
-            }
-        }
+/** Quick-pick icon from the playlist name: liked → heart, beat-heavy → waveform, else a note. */
+internal fun quickPickIcon(name: String): ImageVector {
+    val n = name.lowercase()
+    return when {
+        "like" in n || "fav" in n || "love" in n -> Icons.Outlined.FavoriteBorder
+        listOf("phonk", "remix", "bass", "beat", "edm", "dj", "slowed", "reverb").any { it in n } -> Icons.Rounded.GraphicEq
+        "all songs" in n || "library" in n -> Icons.Rounded.LibraryMusic
+        else -> Icons.Rounded.MusicNote
     }
 }

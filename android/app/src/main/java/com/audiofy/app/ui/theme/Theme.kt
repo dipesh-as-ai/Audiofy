@@ -7,6 +7,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import com.audiofy.app.ui.glass.Effects
+import com.audiofy.app.ui.glass.LocalEffects
+import com.audiofy.app.ui.glass.LocalWaterClock
+import com.audiofy.app.ui.glass.rememberWaterClock
 
 private fun AudiofyPalette.toColorScheme(): ColorScheme {
     val base = if (isLight) lightColorScheme() else darkColorScheme()
@@ -39,12 +43,18 @@ private fun AudiofyPalette.toColorScheme(): ColorScheme {
 
 @Composable
 fun AudiofyTheme(
-    palette: AudiofyPalette = AudiofyPalettes.PurpleNight,
+    palette: AudiofyPalette = AudiofyPalettes.AquaLight,
+    effects: Effects = Effects.Full,
     content: @Composable () -> Unit
 ) {
     val scheme = remember(palette) { palette.toColorScheme() }
     val typography = remember(palette) { audiofyTypography(palette) }
-    CompositionLocalProvider(LocalAudiofyPalette provides palette) {
+    val waterClock = rememberWaterClock(running = effects.motion)
+    CompositionLocalProvider(
+        LocalAudiofyPalette provides palette,
+        LocalEffects provides effects,
+        LocalWaterClock provides waterClock
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             typography = typography,

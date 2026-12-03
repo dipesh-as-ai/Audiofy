@@ -52,4 +52,38 @@ class YouTubeMusicInnerTubeTest {
     fun `empty or unrelated json yields nothing`() {
         assertTrue(YouTubeMusicInnerTube.parseRadio(Json.parseToJsonElement("""{"error":{"code":400}}""")).isEmpty())
     }
+
+    // Trimmed `search` response with the Artists filter: an artist row links to an artist page
+    private val artistSearch = """
+    {"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+      {"musicShelfRenderer":{"contents":[
+        {"musicResponsiveListItemRenderer":{
+          "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+            {"url":"https://lh3.googleusercontent.com/abc=w60-h60-p-l90-rj","width":60},
+            {"url":"https://lh3.googleusercontent.com/abc=w120-h120-p-l90-rj","width":120}]}}},
+          "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"The Weeknd"}]}}}],
+          "navigationEndpoint":{"browseEndpoint":{"browseId":"UC0WP5P-ufpRfjbNrmOWwLBQ",
+            "browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_ARTIST"}}}}}}
+      ]}}
+    ]}}}}]}}}
+    """.trimIndent()
+
+    @Test
+    fun `finds the first artist photo and asks for a bigger size`() {
+        val url = YouTubeMusicInnerTube.parseArtistImage(Json.parseToJsonElement(artistSearch), sizePx = 400)
+        assertEquals("https://lh3.googleusercontent.com/abc=w400-h400-p-l90-rj", url)
+    }
+
+    @Test
+    fun `song rows or empty responses give no artist photo`() {
+        val songOnly = artistSearch.replace("MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_ALBUM")
+        assertEquals(null, YouTubeMusicInnerTube.parseArtistImage(Json.parseToJsonElement(songOnly)))
+        assertEquals(null, YouTubeMusicInnerTube.parseArtistImage(Json.parseToJsonElement("""{"error":{"code":400}}""")))
+    }
+
+    @Test
+    fun `thumbnail urls are resized by suffix`() {
+        assertEquals("https://yt3.ggpht.com/x=s400", YouTubeMusicInnerTube.resizeThumb("https://yt3.ggpht.com/x=s88-c-k-c0x00ffffff-no-rj", 400))
+        assertEquals("https://i.ytimg.com/vi/a/hq.jpg", YouTubeMusicInnerTube.resizeThumb("https://i.ytimg.com/vi/a/hq.jpg", 400))
+    }
 }

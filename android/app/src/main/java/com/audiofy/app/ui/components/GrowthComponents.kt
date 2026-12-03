@@ -66,6 +66,7 @@ import com.audiofy.app.ui.theme.PurpleSoft
 import com.audiofy.app.ui.theme.TextMuted
 import com.audiofy.app.ui.theme.TextPrimary
 import com.audiofy.app.ui.theme.TextSecondary
+import com.audiofy.app.ui.glass.glass
 
 @Composable
 private fun StarRow(rating: Int, onRate: (Int) -> Unit, size: Int = 36) {
@@ -410,9 +411,8 @@ fun ReviewPromptCard(onRate: (Int) -> Unit, onDismiss: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(ObsidianSurfaceElevated)
-            .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+            .glass(RoundedCornerShape(22.dp), water = 0.12f, bubbles = false)
+            .clip(RoundedCornerShape(22.dp))
             .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
