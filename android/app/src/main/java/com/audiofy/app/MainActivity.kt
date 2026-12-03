@@ -577,10 +577,12 @@ fun AudiofyRoot(
                         }
 
                         is AppDestination.PlaylistDetail -> {
-                            val playlist by viewModel.observePlaylist(activeDest.playlistId)
-                                .collectAsStateWithLifecycle(initialValue = null)
-                            val tracks by viewModel.observePlaylistTracks(activeDest.playlistId)
-                                .collectAsStateWithLifecycle(initialValue = emptyList())
+                            // Remember the flows: a new Flow on every recomposition restarts the
+                            // collection and briefly empties the list, which cancelled drag-to-reorder
+                            val playlistFlow = remember(activeDest.playlistId) { viewModel.observePlaylist(activeDest.playlistId) }
+                            val tracksFlow = remember(activeDest.playlistId) { viewModel.observePlaylistTracks(activeDest.playlistId) }
+                            val playlist by playlistFlow.collectAsStateWithLifecycle(initialValue = null)
+                            val tracks by tracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                             PlaylistDetailScreen(
                                 playlist = playlist,
                                 tracks = tracks,

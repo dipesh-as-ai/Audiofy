@@ -62,7 +62,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -271,15 +273,23 @@ private fun CollectionDetailScaffold(
     var selecting by remember { mutableStateOf(false) }
 
     // Drag-to-reorder: a local copy follows the finger; the new order is saved on release.
+    // One stable state for the whole screen: the drag gesture keeps a reference to it, so it must
+    // never be swapped for a new one, and a fresh list from the database must not overwrite the
+    // order while a song is being dragged.
     val listState = rememberLazyListState()
-    var ordered by remember(tracks) { mutableStateOf(tracks) }
+    var ordered by remember { mutableStateOf(tracks) }
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val currentTracks by rememberUpdatedState(tracks)
+    val currentOnReorder by rememberUpdatedState(onReorder)
+    LaunchedEffect(tracks) {
+        if (draggingId == null) ordered = tracks
+    }
     var findQuery by rememberSaveable { mutableStateOf("") }
     // Live on-device find: updates on every keystroke, accent/case-insensitive, all words must match
     val visible = remember(ordered, findQuery) {
         TextMatch.filter(ordered, findQuery) { t -> listOf(t.title, t.artist, t.album, t.albumArtist) }
     }
-    var draggingId by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
     val haptics = LocalHapticFeedback.current
 
     fun onDragMoved(delta: Float) {
@@ -314,7 +324,13 @@ private fun CollectionDetailScaffold(
     fun onDragFinished() {
         if (draggingId != null) {
             val newIds = ordered.map { it.trackId }
-            if (newIds != tracks.map { it.trackId }) onReorder?.invoke(newIds)
+            val savedIds = currentTracks.map { it.trackId }
+            if (newIds != savedIds && newIds.toSet() == savedIds.toSet()) {
+                currentOnReorder?.invoke(newIds)
+            } else if (newIds != savedIds) {
+                // Songs were added/removed mid-drag: drop the drag and show the saved list
+                ordered = currentTracks
+            }
         }
         draggingId = null
         dragOffset = 0f
