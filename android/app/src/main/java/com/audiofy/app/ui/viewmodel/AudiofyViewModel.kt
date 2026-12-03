@@ -6,7 +6,8 @@ import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.audiofy.app.data.explore.ExploreDiscoveryClient
+import com.audiofy.app.data.recs.RecommendationRepository
+import com.audiofy.app.data.recs.RecommendationsState
 import com.audiofy.app.data.explore.SpotifyChartsClient
 import com.audiofy.app.data.importer.ImportManager
 import com.audiofy.app.data.importer.SpotifyEmbedClient
@@ -48,8 +49,6 @@ import com.audiofy.app.data.model.ChartTrackItem
 import com.audiofy.app.data.model.CuratedPlaylistCard
 import com.audiofy.app.data.model.ExploreTrackHighlight
 import com.audiofy.app.data.model.FolderSummary
-import com.audiofy.app.data.model.LibraryFilter
-import com.audiofy.app.data.model.MusicBlogPost
 import com.audiofy.app.data.model.OnlineSearchItem
 import com.audiofy.app.data.model.OnlineSearchResults
 import com.audiofy.app.data.model.PreviewTrackRequest
@@ -67,6 +66,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -91,17 +91,13 @@ sealed interface SpotifyPreviewState {
     data class Error(val message: String) : SpotifyPreviewState
 }
 
+/** Charts + featured playlists: Explore's cold-start content (personal rows come from RecommendationsState). */
 @Immutable
 data class ExploreUiState(
     val isLoading: Boolean = false,
-    val isLoadingDiscovery: Boolean = false,
     val error: String? = null,
     val charts: SpotifyChartsSnapshot = SpotifyChartsSnapshot(),
-    val curatedPlaylists: List<CuratedPlaylistCard> = SpotifyChartsClient.CURATED_PRESETS,
-    val mostPlayedOnSpotify: List<ExploreTrackHighlight> = emptyList(),
-    val allTimeFavorites: List<ExploreTrackHighlight> = emptyList(),
-    val underratedGems: List<ExploreTrackHighlight> = emptyList(),
-    val blogHighlights: List<MusicBlogPost> = emptyList()
+    val curatedPlaylists: List<CuratedPlaylistCard> = SpotifyChartsClient.CURATED_PRESETS
 )
 
 @Immutable
@@ -118,15 +114,14 @@ data class LyricsUiState(
     val payload: LyricsPayload? = null
 )
 
+/** Search tab modes. On-device search lives inside every playlist / "All songs" (live find box). */
 enum class SearchEngineMode(val label: String) {
     SPOTIFY("Songs"),
     YOUTUBE("YouTube search"),
-    LOCAL("On device"),
     FINDER("Song finder");
 
     companion object {
-        /** Modes shown in the Search switch. On-device search now lives inside each playlist/collection. */
-        val selectable = listOf(SPOTIFY, YOUTUBE, FINDER)
+        val selectable = entries.toList()
     }
 }
 
@@ -146,7 +141,7 @@ class AudiofyViewModel @Inject constructor(
     private val spotifyEmbedClient: SpotifyEmbedClient,
     private val spotifyExportFileParser: SpotifyExportFileParser,
     private val spotifyChartsClient: SpotifyChartsClient,
-    private val exploreDiscoveryClient: ExploreDiscoveryClient,
+    private val recommendationRepository: RecommendationRepository,
     private val youtubeAudioResolver: YouTubeAudioResolver,
     private val lyricsClient: LyricsClient,
     private val importManager: ImportManager,
@@ -191,9 +186,14 @@ class AudiofyViewModel @Inject constructor(
     private fun runFinder(block: suspend ((String) -> Unit) -> FinderOutcome) {
         finderJob?.cancel()
         finderJob = viewModelScope.launch {
+            val job = coroutineContext[kotlinx.coroutines.Job]
             _finderState.value = FinderState.Working("Starting…")
             _finderState.value = try {
-                when (val outcome = block { stage -> _finderState.value = FinderState.Working(stage) }) {
+                // Blocking network work can return after this job was cancelled (Clear / a newer find):
+                // only the live job may report progress, or it would overwrite the newer state.
+                when (val outcome = block { stage ->
+                    if (job?.isActive == true) _finderState.value = FinderState.Working(stage)
+                }) {
                     is FinderResult -> FinderState.Found(outcome)
                     is FinderNoMatch -> FinderState.NoMatch(outcome)
                 }
@@ -315,14 +315,21 @@ class AudiofyViewModel @Inject constructor(
     val activeDownloadJobs: StateFlow<List<DownloadJobEntity>> = repository.activeDownloadJobs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _libraryFilter = MutableStateFlow(LibraryFilter.ALL)
-    val libraryFilter: StateFlow<LibraryFilter> = _libraryFilter.asStateFlow()
 
     private val _sortOrder = MutableStateFlow(SortOrder.RECENTLY_ADDED)
     val sortOrder: StateFlow<SortOrder> = _sortOrder.asStateFlow()
 
-    private val _searchQuery = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+    /** Type-ahead chips for the Songs / YouTube field. */
+    private val _searchSuggestions = MutableStateFlow<List<String>>(emptyList())
+    val searchSuggestions: StateFlow<List<String>> = _searchSuggestions.asStateFlow()
+
+    // Live search: each keystroke cancels the previous (debounced) search, so an older, slower
+    // response can never overwrite newer results. Small per-mode caches make backspacing instant.
+    private var songsSearchJob: Job? = null
+    private var youtubeSearchJob: Job? = null
+    private var suggestionJob: Job? = null
+    private val songsSearchCache = android.util.LruCache<String, OnlineSearchResults>(30)
+    private val youtubeSearchCache = android.util.LruCache<String, OnlineSearchResults>(30)
 
     private val _spotifyUrlInput = MutableStateFlow("")
     val spotifyUrlInput: StateFlow<String> = _spotifyUrlInput.asStateFlow()
@@ -420,20 +427,8 @@ class AudiofyViewModel @Inject constructor(
         }
     }
 
-    val filteredSearchTracks: StateFlow<List<TrackEntity>> = combine(
-        _searchQuery,
-        allTracks
-    ) { q, tracks ->
-        val trimmed = q.trim()
-        if (trimmed.isBlank()) emptyList()
-        else tracks.filter {
-            it.title.contains(trimmed, ignoreCase = true) ||
-                it.artist.contains(trimmed, ignoreCase = true) ||
-                it.album.contains(trimmed, ignoreCase = true)
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
     init {
+        recommendationRepository.start()
         updateInstaller.cleanUp() // remove any APK left over from a finished update
         preferences.firstOpenAt // records the first launch date for the review prompt
         refreshReviewPrompt()
@@ -538,16 +533,8 @@ class AudiofyViewModel @Inject constructor(
         }
     }
 
-    fun setLibraryFilter(filter: LibraryFilter) {
-        _libraryFilter.value = filter
-    }
-
     fun setSortOrder(order: SortOrder) {
         _sortOrder.value = order
-    }
-
-    fun setSearchQuery(query: String) {
-        _searchQuery.value = query
     }
 
     fun updateSpotifyUrlInput(url: String) {
@@ -582,7 +569,8 @@ class AudiofyViewModel @Inject constructor(
     }
 
     fun setSearchEngineMode(mode: SearchEngineMode) {
-        _searchEngineMode.value = if (mode == SearchEngineMode.LOCAL) SearchEngineMode.SPOTIFY else mode
+        _searchEngineMode.value = mode
+        clearSuggestions()
     }
 
     // ---- Share links (playlists and songs) ----
@@ -791,20 +779,13 @@ class AudiofyViewModel @Inject constructor(
     fun setEqualizerBand(index: Short, levelMb: Short) = playbackController.equalizerManager.setBandLevel(index, levelMb)
     fun useEqualizerPreset(index: Short) = playbackController.equalizerManager.usePreset(index)
 
-    fun createPlaylist(name: String, description: String = "", initialTrackId: String? = null) {
+    /** Creates a user playlist, optionally pre-filled with one or many songs (in the given order). */
+    fun createPlaylist(name: String, description: String = "", initialTrackIds: List<String> = emptyList()) {
         viewModelScope.launch {
             val id = repository.createPlaylist(name, description)
-            if (initialTrackId != null) {
-                repository.addTrackToPlaylist(id, initialTrackId)
-            }
-            _uiMessages.tryEmit("Playlist \"$name\" created")
-        }
-    }
-
-    fun addTrackToPlaylist(playlistId: String, track: TrackEntity) {
-        viewModelScope.launch {
-            repository.addTrackToPlaylist(playlistId, track.trackId)
-            _uiMessages.tryEmit("Added \"${track.title}\" to playlist")
+            if (initialTrackIds.isNotEmpty()) repository.addTracksToPlaylist(id, initialTrackIds.distinct())
+            val songs = if (initialTrackIds.isEmpty()) "" else " with ${initialTrackIds.size} song${if (initialTrackIds.size == 1) "" else "s"}"
+            _uiMessages.tryEmit("Playlist \"${name.trim()}\" created$songs")
         }
     }
 
@@ -889,48 +870,56 @@ class AudiofyViewModel @Inject constructor(
     fun setExcludeVoiceClips(exclude: Boolean) = preferences.setExcludeWhatsAppAndRecordings(exclude)
     fun setMaxConcurrentDownloads(workers: Int) = preferences.setMaxConcurrentDownloads(workers)
 
+    /** Personalised Explore rows; re-ranked on every listen, refreshed from the network as taste changes. */
+    val recommendations: StateFlow<RecommendationsState> = recommendationRepository.state
+
     fun loadExplore(forceRefresh: Boolean = false) {
+        if (forceRefresh) recommendationRepository.refresh()
         val current = _exploreState.value
         if (exploreLoadedOnce && !forceRefresh && current.charts.topTracks.isNotEmpty()) return
         exploreLoadedOnce = true
         viewModelScope.launch {
-            _exploreState.value = current.copy(isLoading = true, isLoadingDiscovery = true, error = null)
+            _exploreState.value = current.copy(isLoading = true, error = null)
             val chartsDeferred = async { runCatching { spotifyChartsClient.fetchGlobalCharts() } }
             val curatedDeferred = async { runCatching { spotifyChartsClient.fetchCuratedPlaylists() } }
-            val discoveryDeferred = async { runCatching { exploreDiscoveryClient.fetchAllDiscoveryRows() } }
-
             val chartsRes = chartsDeferred.await()
             val curatedRes = curatedDeferred.await()
-
             _exploreState.value = _exploreState.value.copy(
                 isLoading = false,
                 error = chartsRes.exceptionOrNull()?.message,
                 charts = chartsRes.getOrDefault(_exploreState.value.charts),
                 curatedPlaylists = curatedRes.getOrDefault(_exploreState.value.curatedPlaylists)
             )
-
-            val discovery = discoveryDeferred.await().getOrNull()
-            _exploreState.value = _exploreState.value.copy(
-                isLoadingDiscovery = false,
-                mostPlayedOnSpotify = discovery?.mostPlayedOnSpotify?.takeIf { it.isNotEmpty() }
-                    ?: _exploreState.value.mostPlayedOnSpotify,
-                allTimeFavorites = discovery?.allTimeFavorites?.takeIf { it.isNotEmpty() }
-                    ?: _exploreState.value.allTimeFavorites,
-                underratedGems = discovery?.underratedGems?.takeIf { it.isNotEmpty() }
-                    ?: _exploreState.value.underratedGems,
-                blogHighlights = discovery?.blogHighlights?.takeIf { it.isNotEmpty() }
-                    ?: _exploreState.value.blogHighlights
-            )
         }
+    }
+
+    /** "Not interested" on a recommendation card. */
+    fun notInterestedInRecommendation(item: ExploreTrackHighlight) {
+        recommendationRepository.notInterested(item.title, item.artist)
+        _uiMessages.tryEmit("Got it. You won't see \"${item.title}\" again.")
     }
 
     fun updateOnlineQuery(query: String) {
         _onlineSearchState.value = _onlineSearchState.value.copy(query = query)
+        val trimmed = query.trim()
+        when {
+            trimmed.isBlank() -> {
+                songsSearchJob?.cancel()
+                _onlineSearchState.value = OnlineSearchUiState(query = query)
+                clearSuggestions()
+            }
+            isLinkInput(trimmed) -> clearSuggestions() // links run on submit / paste only
+            trimmed.length >= LIVE_SEARCH_MIN_CHARS -> {
+                runSongsSearch(trimmed, debounce = true)
+                requestSuggestions(trimmed)
+            }
+        }
     }
 
     fun performOnlineSearch(rawQuery: String = _onlineSearchState.value.query) {
         val query = rawQuery.trim()
         if (query.isBlank()) return
+        clearSuggestions()
 
         if (ShareLinkCodec.isShareLink(query)) {
             openSharedLink(ShareLinkCodec.extractLink(query) ?: query)
@@ -947,46 +936,55 @@ class AudiofyViewModel @Inject constructor(
             submitYouTubeSearchOrLink(query)
             return
         }
+        runSongsSearch(query, debounce = false)
+    }
 
+    /** Songs (YouTube Music catalog) search; debounced while typing, immediate on submit. */
+    private fun runSongsSearch(query: String, debounce: Boolean) {
+        songsSearchJob?.cancel()
         _spotifyPreview.value = SpotifyPreviewState.Idle
-        viewModelScope.launch {
-            _onlineSearchState.value = _onlineSearchState.value.copy(
+        // An explicit search shows its query in the field; while typing, the field keeps the raw text
+        if (!debounce) _onlineSearchState.value = _onlineSearchState.value.copy(query = query)
+        songsSearchJob = viewModelScope.launch {
+            runLiveSearch(
                 query = query,
-                isSearching = true,
-                error = null
+                debounce = debounce,
+                cache = songsSearchCache,
+                state = _onlineSearchState,
+                search = { q -> youtubeAudioResolver.searchMusicCatalog(q) }
             )
-            val result = runCatching { youtubeAudioResolver.searchMusicCatalog(query) }
-
-            result.onSuccess { res ->
-                _onlineSearchState.value = _onlineSearchState.value.copy(
-                    isSearching = false,
-                    results = res,
-                    error = if (res.tracks.isEmpty() && res.playlists.isEmpty() && res.albums.isEmpty()) {
-                        "No results found for \"$query\"."
-                    } else null
-                )
-            }.onFailure { err ->
-                _onlineSearchState.value = _onlineSearchState.value.copy(
-                    isSearching = false,
-                    error = err.message ?: "Search failed"
-                )
-            }
         }
     }
 
     fun updateYouTubeSearchQuery(query: String) {
         _youtubeUrlInput.value = query
         _youtubeSearchState.value = _youtubeSearchState.value.copy(query = query)
+        val trimmed = query.trim()
+        when {
+            trimmed.isBlank() -> {
+                youtubeSearchJob?.cancel()
+                _youtubeSearchState.value = OnlineSearchUiState(query = query)
+                clearSuggestions()
+            }
+            isLinkInput(trimmed) -> clearSuggestions()
+            trimmed.length >= LIVE_SEARCH_MIN_CHARS -> {
+                _youtubeExtractState.value = YouTubeExtractUiState.Idle
+                runYouTubeSearch(trimmed, debounce = true)
+                requestSuggestions(trimmed)
+            }
+        }
     }
 
     fun submitYouTubeSearchOrLink(rawInput: String = _youtubeUrlInput.value) {
         val trimmed = rawInput.trim()
+        clearSuggestions()
         if (trimmed.isBlank()) {
             _youtubeExtractState.value = YouTubeExtractUiState.Error("Search a song or paste a video or playlist link.")
             return
         }
 
         if (YouTubeAudioResolver.isYouTubeUrl(trimmed)) {
+            youtubeSearchJob?.cancel()
             _youtubeSearchState.value = _youtubeSearchState.value.copy(query = trimmed, isSearching = false, error = null)
             extractYouTubeLink(trimmed)
             return
@@ -994,32 +992,94 @@ class AudiofyViewModel @Inject constructor(
 
         // Keyword search directly on YouTube (VIDEOS + PLAYLISTS in parallel)
         _youtubeExtractState.value = YouTubeExtractUiState.Idle
-        viewModelScope.launch {
-            _youtubeSearchState.value = _youtubeSearchState.value.copy(
-                query = trimmed,
-                isSearching = true,
-                error = null
+        runYouTubeSearch(trimmed, debounce = false)
+    }
+
+    private fun runYouTubeSearch(query: String, debounce: Boolean) {
+        youtubeSearchJob?.cancel()
+        if (!debounce) _youtubeSearchState.value = _youtubeSearchState.value.copy(query = query)
+        youtubeSearchJob = viewModelScope.launch {
+            runLiveSearch(
+                query = query,
+                debounce = debounce,
+                cache = youtubeSearchCache,
+                state = _youtubeSearchState,
+                search = { q -> youtubeAudioResolver.searchYouTube(q) }
             )
-            runCatching {
-                youtubeAudioResolver.searchYouTube(trimmed)
-            }.onSuccess { res ->
-                _youtubeSearchState.value = _youtubeSearchState.value.copy(
-                    isSearching = false,
-                    results = res,
-                    error = if (res.tracks.isEmpty() && res.playlists.isEmpty() && res.albums.isEmpty()) {
-                        "No results found for \"$trimmed\"."
-                    } else null
-                )
-            }.onFailure { err ->
-                _youtubeSearchState.value = _youtubeSearchState.value.copy(
-                    isSearching = false,
-                    error = err.message ?: "Search failed"
-                )
+        }
+    }
+
+    /**
+     * One live-search round: optional debounce, cache hit, else fetch. Previous results stay visible
+     * while the next batch loads. Runs inside a job that the next keystroke cancels.
+     */
+    private suspend fun runLiveSearch(
+        query: String,
+        debounce: Boolean,
+        cache: android.util.LruCache<String, OnlineSearchResults>,
+        state: MutableStateFlow<OnlineSearchUiState>,
+        search: suspend (String) -> OnlineSearchResults
+    ) {
+        if (debounce) kotlinx.coroutines.delay(LIVE_SEARCH_DEBOUNCE_MS)
+        val key = query.lowercase()
+        cache.get(key)?.let { cached ->
+            state.value = state.value.copy(isSearching = false, results = cached, error = noResultsError(cached, query))
+            return
+        }
+        state.value = state.value.copy(isSearching = true, error = null)
+        try {
+            val res = search(query)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (res.tracks.isNotEmpty() || res.playlists.isNotEmpty() || res.albums.isNotEmpty()) cache.put(key, res)
+            state.value = state.value.copy(isSearching = false, results = res, error = noResultsError(res, query))
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c // a newer keystroke took over: never write stale results
+        } catch (e: Exception) {
+            state.value = state.value.copy(isSearching = false, error = e.message ?: "Search failed")
+        }
+    }
+
+    private fun noResultsError(res: OnlineSearchResults, query: String): String? =
+        if (res.tracks.isEmpty() && res.playlists.isEmpty() && res.albums.isEmpty()) "No results found for \"$query\"." else null
+
+    private fun isLinkInput(text: String): Boolean =
+        text.contains("://") || text.startsWith("www.", ignoreCase = true) ||
+            SpotifyEmbedClient.isSpotifyUrl(text) || YouTubeAudioResolver.isYouTubeUrl(text) || ShareLinkCodec.isShareLink(text)
+
+    private fun requestSuggestions(query: String) {
+        suggestionJob?.cancel()
+        suggestionJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(SUGGESTION_DEBOUNCE_MS)
+            val list = youtubeAudioResolver.suggest(query)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            _searchSuggestions.value = list
+        }
+    }
+
+    private fun clearSuggestions() {
+        suggestionJob?.cancel()
+        _searchSuggestions.value = emptyList()
+    }
+
+    /** A tapped suggestion chip: fill the field and search it straight away. */
+    fun searchSuggestion(text: String) {
+        when (_searchEngineMode.value) {
+            SearchEngineMode.YOUTUBE -> {
+                _youtubeUrlInput.value = text
+                _youtubeSearchState.value = _youtubeSearchState.value.copy(query = text)
+                submitYouTubeSearchOrLink(text)
+            }
+            else -> {
+                _onlineSearchState.value = _onlineSearchState.value.copy(query = text)
+                _spotifyUrlInput.value = text
+                performOnlineSearch(text)
             }
         }
     }
 
     fun clearYouTubeSearch() {
+        youtubeSearchJob?.cancel()
+        clearSuggestions()
         _youtubeUrlInput.value = ""
         _youtubeSearchState.value = OnlineSearchUiState()
         _youtubeExtractState.value = YouTubeExtractUiState.Idle
@@ -1080,22 +1140,6 @@ class AudiofyViewModel @Inject constructor(
                 sourceUrl = item.sourceUrl
             )
             _uiMessages.tryEmit("Downloading \"${item.title}\"...")
-        }
-    }
-
-    fun downloadBlogPick(post: MusicBlogPost) {
-        val songTitle = post.trackTitle.ifBlank { post.headline }
-        val artist = post.artistName.ifBlank { post.sourceName }
-        viewModelScope.launch {
-            importManager.enqueueSingleTrack(
-                title = songTitle,
-                artist = artist,
-                trackId = post.id,
-                durationMs = 0L,
-                coverUrl = post.coverUrl,
-                sourceUrl = ""
-            )
-            _uiMessages.tryEmit("Downloading \"$songTitle\"...")
         }
     }
 
@@ -1313,3 +1357,7 @@ class AudiofyViewModel @Inject constructor(
 }
 
 private const val UPDATE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
+/** Live search waits this long after the last keystroke before searching. */
+private const val LIVE_SEARCH_DEBOUNCE_MS = 350L
+private const val SUGGESTION_DEBOUNCE_MS = 200L
+private const val LIVE_SEARCH_MIN_CHARS = 2

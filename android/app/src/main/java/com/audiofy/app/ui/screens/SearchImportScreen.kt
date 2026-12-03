@@ -57,6 +57,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -90,7 +92,6 @@ import com.audiofy.app.data.model.PreviewTrackRequest
 import com.audiofy.app.data.model.SpotifyMetadata
 import com.audiofy.app.data.model.SpotifyTrackMeta
 import com.audiofy.app.ui.components.ArtworkImage
-import com.audiofy.app.ui.components.TrackRow
 import com.audiofy.app.ui.components.formatTimeMs
 import com.audiofy.app.ui.theme.ObsidianBg
 import com.audiofy.app.ui.theme.OnAccent
@@ -150,14 +151,10 @@ fun SearchImportScreen(
     spotifyLinkPreviewState: SpotifyPreviewState,
     activeDownloads: List<DownloadJobEntity>,
     onOpenDownloadsScreen: () -> Unit,
-    localSearchQuery: String,
-    onLocalSearchQueryChange: (String) -> Unit,
-    localSearchResults: List<TrackEntity>,
-    currentPlayingTrackId: String?,
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
-    onPlayNext: (TrackEntity) -> Unit,
-    onAddToQueue: (TrackEntity) -> Unit,
-    onAddToPlaylist: (TrackEntity) -> Unit,
+    /** Type-ahead suggestions for the current Songs / YouTube query (empty when none). */
+    searchSuggestions: List<String> = emptyList(),
+    onSuggestionClick: (String) -> Unit = {},
     finderInput: String,
     finderState: FinderState,
     onFinderInputChange: (String) -> Unit,
@@ -180,7 +177,6 @@ fun SearchImportScreen(
             if (spotifyUrlInput.isNotBlank() && onlineSearchState.query.isBlank()) spotifyUrlInput
             else onlineSearchState.query
         SearchEngineMode.YOUTUBE -> youtubeUrlInput
-        SearchEngineMode.LOCAL -> localSearchQuery
         SearchEngineMode.FINDER -> finderInput
     }
     val onQueryChange: (String) -> Unit = { text ->
@@ -190,7 +186,6 @@ fun SearchImportScreen(
                 onSpotifyUrlChange(text)
             }
             SearchEngineMode.YOUTUBE -> onYouTubeQueryChange(text)
-            SearchEngineMode.LOCAL -> onLocalSearchQueryChange(text)
             SearchEngineMode.FINDER -> onFinderInputChange(text)
         }
     }
@@ -198,7 +193,6 @@ fun SearchImportScreen(
         when (searchEngineMode) {
             SearchEngineMode.SPOTIFY -> onPerformOnlineSearch(text)
             SearchEngineMode.YOUTUBE -> onSubmitYouTubeSearchOrLink(text)
-            SearchEngineMode.LOCAL -> Unit // filters as you type
             SearchEngineMode.FINDER -> onFindSong(text)
         }
     }
@@ -210,19 +204,14 @@ fun SearchImportScreen(
                 onClearSpotifyPreview()
             }
             SearchEngineMode.YOUTUBE -> onClearYouTubeSearch()
-            SearchEngineMode.LOCAL -> onLocalSearchQueryChange("")
             SearchEngineMode.FINDER -> onClearFinder()
         }
     }
-    val onPaste: (() -> Unit)? = if (searchEngineMode == SearchEngineMode.LOCAL) {
-        null
-    } else {
-        {
-            val clip = clipboard.getText()?.text.orEmpty().trim()
-            if (clip.isNotBlank()) {
-                onQueryChange(clip)
-                onSubmit(clip)
-            }
+    val onPaste: () -> Unit = {
+        val clip = clipboard.getText()?.text.orEmpty().trim()
+        if (clip.isNotBlank()) {
+            onQueryChange(clip)
+            onSubmit(clip)
         }
     }
 
@@ -243,7 +232,6 @@ fun SearchImportScreen(
                     placeholder = when (searchEngineMode) {
                         SearchEngineMode.SPOTIFY -> "Song, artist or playlist link"
                         SearchEngineMode.YOUTUBE -> "Search YouTube or paste a link"
-                        SearchEngineMode.LOCAL -> "Songs, artists or albums on this phone"
                         SearchEngineMode.FINDER -> "Paste a Reel or Shorts link"
                     },
                     onValueChange = onQueryChange,
@@ -251,11 +239,15 @@ fun SearchImportScreen(
                     onClear = onClear,
                     onPaste = onPaste
                 )
+                val showSuggestions = searchSuggestions.isNotEmpty() &&
+                    (searchEngineMode == SearchEngineMode.SPOTIFY || searchEngineMode == SearchEngineMode.YOUTUBE)
+                if (showSuggestions) {
+                    SearchSuggestionChips(suggestions = searchSuggestions, onClick = onSuggestionClick)
+                }
                 Text(
                     text = when (searchEngineMode) {
                         SearchEngineMode.SPOTIFY -> "Songs, albums and playlists. Paste a playlist link to import it."
                         SearchEngineMode.YOUTUBE -> "Covers, remixes and live versions. Paste a video or playlist link."
-                        SearchEngineMode.LOCAL -> "Everything on your phone and in your downloads."
                         SearchEngineMode.FINDER -> "Finds the exact song used in a reel, then gets that same version."
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -305,11 +297,13 @@ fun SearchImportScreen(
                 val linkIdle = spotifyLinkPreviewState is SpotifyPreviewState.Idle
                 val songsError = onlineSearchState.error
                 when {
-                    onlineSearchState.isSearching -> item(key = "songs_loading") { ResultSkeleton() }
+                    // Live search: keep the previous results on screen while the next batch loads
+                    onlineSearchState.isSearching && results == null -> item(key = "songs_loading") { ResultSkeleton() }
                     !songsError.isNullOrBlank() -> item(key = "songs_error") { ErrorBanner(songsError) }
                     results != null && linkIdle -> {
                         item(key = "songs_chips") {
                             CategoryFilterChips(selected = songsCategory, onSelect = { songsCategory = it })
+                            LiveSearchProgress(visible = onlineSearchState.isSearching)
                         }
                         onlineResultsItems(
                             scopeKey = "sp",
@@ -355,11 +349,12 @@ fun SearchImportScreen(
                 val ytResults = youtubeSearchState.results
                 val ytError = youtubeSearchState.error
                 when {
-                    youtubeSearchState.isSearching -> item(key = "yt_loading") { ResultSkeleton() }
+                    youtubeSearchState.isSearching && ytResults == null -> item(key = "yt_loading") { ResultSkeleton() }
                     !ytError.isNullOrBlank() -> item(key = "yt_error") { ErrorBanner(ytError) }
                     ytResults != null -> {
                         item(key = "yt_chips") {
                             CategoryFilterChips(selected = videosCategory, onSelect = { videosCategory = it })
+                            LiveSearchProgress(visible = youtubeSearchState.isSearching)
                         }
                         onlineResultsItems(
                             scopeKey = "yt",
@@ -378,33 +373,6 @@ fun SearchImportScreen(
                         SearchEmptyHint(
                             title = "Find the version you love",
                             body = "Add words like live, slowed or cover to your search, or paste a video link."
-                        )
-                    }
-                }
-            }
-
-            SearchEngineMode.LOCAL -> {
-                when {
-                    localSearchQuery.isBlank() -> item(key = "local_empty") {
-                        SearchEmptyHint(
-                            title = "Search your library",
-                            body = "Type a song, artist or album. Results appear as you type."
-                        )
-                    }
-                    localSearchResults.isEmpty() -> item(key = "local_none") {
-                        SearchEmptyHint(
-                            title = "No matches on this phone",
-                            body = "Nothing here matches \"$localSearchQuery\". Switch to Songs to find it online."
-                        )
-                    }
-                    else -> items(localSearchResults, key = { "sr_${it.trackId}" }) { track ->
-                        TrackRow(
-                            track = track,
-                            isPlaying = track.trackId == currentPlayingTrackId,
-                            onClick = { onPlayTrack(track, localSearchResults) },
-                            onPlayNext = { onPlayNext(track) },
-                            onAddToQueue = { onAddToQueue(track) },
-                            onAddToPlaylist = { onAddToPlaylist(track) }
                         )
                     }
                 }
@@ -518,6 +486,43 @@ private fun UnifiedSearchField(
             cursorColor = PurpleGlow
         )
     )
+}
+
+/** Thin bar while live results refresh, so the list never blanks out between keystrokes. */
+@Composable
+private fun LiveSearchProgress(visible: Boolean) {
+    Box(Modifier.fillMaxWidth().height(2.dp).padding(horizontal = 16.dp)) {
+        if (visible) {
+            androidx.compose.material3.LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                color = PurpleGlow,
+                trackColor = ObsidianBorder
+            )
+        }
+    }
+}
+
+/** Type-ahead suggestions under the search field; tapping one searches it straight away. */
+@Composable
+private fun SearchSuggestionChips(suggestions: List<String>, onClick: (String) -> Unit) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(suggestions, key = { it }) { text ->
+            SuggestionChip(
+                onClick = { onClick(text) },
+                label = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                icon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PurpleSoft, modifier = Modifier.size(16.dp)) },
+                shape = CircleShape,
+                colors = SuggestionChipDefaults.suggestionChipColors(
+                    containerColor = ObsidianSurfaceElevated,
+                    labelColor = TextPrimary
+                ),
+                border = SuggestionChipDefaults.suggestionChipBorder(enabled = true, borderColor = ObsidianBorder)
+            )
+        }
+    }
 }
 
 @Composable

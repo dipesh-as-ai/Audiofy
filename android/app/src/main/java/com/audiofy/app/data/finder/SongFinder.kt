@@ -143,13 +143,15 @@ class SongFinder @Inject constructor(
     private data class Fingerprinted(val song: IdentifiedSong, val note: String?)
 
     /**
-     * Tries up to [MAX_WINDOWS] ~12 s windows (middle, start, end, then every 6 s), then the middle window
-     * with sped-up / slowed edits undone. Stops at the first match.
+     * Tries ~12 s windows (middle, start, end, then every 6 s), then the middle window with sped-up /
+     * slowed edits undone, never more than [MAX_RECOGNIZE_CALLS] requests in total. Stops at the first match.
      */
     private suspend fun fingerprint(pcm: ShortArray, onStage: (String) -> Unit): Fingerprinted? {
         if (pcm.size < ShazamSignature.SAMPLE_RATE * 3) throw FinderException("The video is too short to recognise.")
         onStage("Identifying the song…")
-        for (start in windowStarts(pcm.size)) {
+        // One request budget for the whole scan: plain windows first, keeping room for the speed fixes
+        val speedRuns = if (pcm.size >= WINDOW_SAMPLES) SPEED_FIXES.size else 0
+        for (start in windowStarts(pcm.size).take(MAX_RECOGNIZE_CALLS - speedRuns)) {
             val end = minOf(pcm.size, start + WINDOW_SAMPLES)
             recognize(pcm.copyOfRange(start, end))?.let { return Fingerprinted(it, null) }
         }
@@ -327,6 +329,8 @@ class SongFinder @Inject constructor(
         private const val STEP_SAMPLES = ShazamSignature.SAMPLE_RATE * 6
         private const val SCAN_LIMIT_SAMPLES = ShazamSignature.SAMPLE_RATE * 60
         const val MAX_WINDOWS = 6
+        /** Upper bound on recognition requests per scan (windows + speed fixes), to stay clear of 429s. */
+        const val MAX_RECOGNIZE_CALLS = 6
         private const val MAX_MEDIA_BYTES = 25L * 1024 * 1024
         private val INSTAGRAM_SHARE = Regex("""instagram\.com/share/""")
 

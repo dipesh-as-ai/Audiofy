@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.audiofy.app.data.local.PlaylistEntity
 import com.audiofy.app.data.local.TrackEntity
+import com.audiofy.app.data.search.TextMatch
 import com.audiofy.app.data.model.PlaylistSource
 import com.audiofy.app.data.model.TrackSource
 import com.audiofy.app.ui.components.ArtworkImage
@@ -107,6 +109,7 @@ fun PlaylistDetailScreen(
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
+    onAddSelectedToPlaylist: (List<TrackEntity>) -> Unit,
     onAddTracksToThisPlaylist: (List<String>) -> Unit,
     onRemoveFromPlaylist: (String) -> Unit,
     onRemoveTracksFromPlaylist: (List<String>) -> Unit,
@@ -149,6 +152,7 @@ fun PlaylistDetailScreen(
         onPlayNext = onPlayNext,
         onAddToQueue = onAddToQueue,
         onAddToPlaylist = onAddToPlaylist,
+        onAddSelectedToPlaylist = onAddSelectedToPlaylist,
         onRemoveFromPlaylist = onRemoveFromPlaylist,
         onDeleteSelectedTracks = { selected ->
             onRemoveTracksFromPlaylist(selected.map { it.trackId })
@@ -202,6 +206,7 @@ fun CollectionDetailScreen(
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
+    onAddSelectedToPlaylist: (List<TrackEntity>) -> Unit,
     onDeleteTracks: (List<TrackEntity>) -> Unit,
     onShareTrack: (TrackEntity) -> Unit
 ) {
@@ -223,6 +228,7 @@ fun CollectionDetailScreen(
         onPlayNext = onPlayNext,
         onAddToQueue = onAddToQueue,
         onAddToPlaylist = onAddToPlaylist,
+        onAddSelectedToPlaylist = onAddSelectedToPlaylist,
         onRemoveFromPlaylist = null,
         onDeleteSelectedTracks = onDeleteTracks,
         onAddSongsClick = null,
@@ -252,6 +258,7 @@ private fun CollectionDetailScaffold(
     onPlayNext: (TrackEntity) -> Unit,
     onAddToQueue: (TrackEntity) -> Unit,
     onAddToPlaylist: (TrackEntity) -> Unit,
+    onAddSelectedToPlaylist: (List<TrackEntity>) -> Unit,
     onRemoveFromPlaylist: ((String) -> Unit)?,
     onDeleteSelectedTracks: (List<TrackEntity>) -> Unit,
     onAddSongsClick: (() -> Unit)?,
@@ -260,15 +267,16 @@ private fun CollectionDetailScaffold(
     extraAction: @Composable () -> Unit
 ) {
     var selectedTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Selection can start empty from the header "Select" button (playlists use long-press for drag)
+    var selecting by remember { mutableStateOf(false) }
 
     // Drag-to-reorder: a local copy follows the finger; the new order is saved on release.
     val listState = rememberLazyListState()
     var ordered by remember(tracks) { mutableStateOf(tracks) }
     var findQuery by rememberSaveable { mutableStateOf("") }
+    // Live on-device find: updates on every keystroke, accent/case-insensitive, all words must match
     val visible = remember(ordered, findQuery) {
-        val q = findQuery.trim().lowercase()
-        if (q.isEmpty()) ordered
-        else ordered.filter { t -> listOf(t.title, t.artist, t.album).any { it.lowercase().contains(q) } }
+        TextMatch.filter(ordered, findQuery) { t -> listOf(t.title, t.artist, t.album, t.albumArtist) }
     }
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -312,11 +320,13 @@ private fun CollectionDetailScaffold(
         dragOffset = 0f
     }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    val selectionMode = selectedTrackIds.isNotEmpty() && tracks.isNotEmpty()
-
-    BackHandler(enabled = selectedTrackIds.isNotEmpty()) {
+    val selectionMode = (selecting || selectedTrackIds.isNotEmpty()) && tracks.isNotEmpty()
+    fun clearSelection() {
         selectedTrackIds = emptySet()
+        selecting = false
     }
+
+    BackHandler(enabled = selectionMode) { clearSelection() }
 
     LazyColumn(
         state = listState,
@@ -404,6 +414,11 @@ private fun CollectionDetailScaffold(
                         }
                     }
                     Spacer(Modifier.weight(1f))
+                    if (tracks.isNotEmpty() && !selectionMode) {
+                        IconButton(onClick = { selecting = true }) {
+                            Icon(Icons.Rounded.Checklist, contentDescription = "Select songs", tint = PurpleSoft, modifier = Modifier.size(26.dp))
+                        }
+                    }
                     IconButton(
                         onClick = onShuffleAll,
                         enabled = tracks.isNotEmpty()
@@ -428,12 +443,20 @@ private fun CollectionDetailScaffold(
         if (selectionMode) {
             item {
                 MultiSelectActionBar(
-                    selectedCount = selectedTrackIds.count { id -> tracks.any { it.trackId == id } },
-                    totalCount = tracks.size,
+                    selectedCount = selectedTrackIds.count { id -> visible.any { it.trackId == id } },
+                    totalCount = visible.size,
                     deleteLabel = multiSelectDeleteLabel,
-                    onSelectAll = { selectedTrackIds = tracks.map { it.trackId }.toSet() },
-                    onClearSelection = { selectedTrackIds = emptySet() },
-                    onDeleteSelected = { showDeleteConfirm = true }
+                    // "All" means every song on screen: a find query narrows what Select all picks
+                    onSelectAll = { selectedTrackIds = visible.map { it.trackId }.toSet() },
+                    onClearSelection = { clearSelection() },
+                    onDeleteSelected = { showDeleteConfirm = true },
+                    onAddSelectedToPlaylist = {
+                        val chosen = visible.filter { it.trackId in selectedTrackIds }
+                        if (chosen.isNotEmpty()) {
+                            onAddSelectedToPlaylist(chosen)
+                            clearSelection()
+                        }
+                    }
                 )
             }
         }
@@ -442,7 +465,11 @@ private fun CollectionDetailScaffold(
             item(key = "find_in_list") {
                 OutlinedTextField(
                     value = findQuery,
-                    onValueChange = { findQuery = it },
+                    onValueChange = {
+                        findQuery = it
+                        // Never keep songs selected that the new filter hides
+                        selectedTrackIds = emptySet()
+                    },
                     placeholder = { Text(if (onReorder != null) "Find in this playlist" else "Find a song here", color = TextSecondary) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PurpleSoft) },
                     trailingIcon = {
@@ -596,7 +623,7 @@ private fun CollectionDetailScaffold(
     }
 
     if (showDeleteConfirm) {
-        val toDelete = tracks.filter { it.trackId in selectedTrackIds }
+        val toDelete = visible.filter { it.trackId in selectedTrackIds }
         if (toDelete.isEmpty()) {
             showDeleteConfirm = false
         } else {
@@ -608,7 +635,7 @@ private fun CollectionDetailScaffold(
                 onDismiss = { showDeleteConfirm = false },
                 onConfirm = {
                     showDeleteConfirm = false
-                    selectedTrackIds = emptySet()
+                    clearSelection()
                     onDeleteSelectedTracks(toDelete)
                 }
             )
@@ -636,20 +663,15 @@ private fun AddSongsToPlaylistBottomSheet(
     var chosenIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val filteredTracks = remember(allLibraryTracks, query, filter) {
-        val q = query.trim()
-        allLibraryTracks.filter { track ->
-            val matchesFilter = when (filter) {
+        val bySource = allLibraryTracks.filter { track ->
+            when (filter) {
                 PickerSourceFilter.ALL -> true
                 PickerSourceFilter.DOWNLOADED ->
                     track.source == TrackSource.SPOTIFY_IMPORT || track.source == TrackSource.YOUTUBE_IMPORT
                 PickerSourceFilter.LOCAL -> track.source == TrackSource.LOCAL_STORAGE
             }
-            val matchesQuery = q.isBlank() ||
-                track.title.contains(q, ignoreCase = true) ||
-                track.artist.contains(q, ignoreCase = true) ||
-                track.album.contains(q, ignoreCase = true)
-            matchesFilter && matchesQuery
         }
+        TextMatch.filter(bySource, query) { t -> listOf(t.title, t.artist, t.album) }
     }
 
     ModalBottomSheet(

@@ -37,6 +37,9 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.SelectAll
@@ -306,7 +309,8 @@ fun MultiSelectActionBar(
     deleteLabel: String = "Delete",
     onSelectAll: () -> Unit,
     onClearSelection: () -> Unit,
-    onDeleteSelected: () -> Unit
+    onDeleteSelected: () -> Unit,
+    onAddSelectedToPlaylist: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -331,6 +335,15 @@ fun MultiSelectActionBar(
         )
         IconButton(onClick = onSelectAll, modifier = Modifier.size(34.dp)) {
             Icon(Icons.Rounded.SelectAll, contentDescription = "Select all", tint = PurpleSoft)
+        }
+        if (onAddSelectedToPlaylist != null) {
+            IconButton(onClick = onAddSelectedToPlaylist, enabled = selectedCount > 0, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    Icons.Rounded.PlaylistAdd,
+                    contentDescription = "Add selected to a playlist",
+                    tint = if (selectedCount > 0) PurpleSoft else TextSecondary
+                )
+            }
         }
         Spacer(Modifier.width(4.dp))
         Button(
@@ -573,7 +586,7 @@ fun CreatePlaylistDialog(
 
 @Composable
 fun AddToPlaylistDialog(
-    track: TrackEntity,
+    tracks: List<TrackEntity>,
     playlists: List<PlaylistWithCount>,
     onDismiss: () -> Unit,
     onSelectPlaylist: (String) -> Unit,
@@ -584,14 +597,18 @@ fun AddToPlaylistDialog(
         containerColor = ObsidianSurface,
         title = {
             Text(
-                text = "Add \"${track.title}\"",
+                text = if (tracks.size == 1) "Add \"${tracks.first().title}\"" else "Add ${tracks.size} songs to…",
                 color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                item(key = "create_new") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -605,7 +622,8 @@ fun AddToPlaylistDialog(
                     Spacer(Modifier.width(10.dp))
                     Text("Create New Playlist", color = PurpleBadgeText, fontWeight = FontWeight.SemiBold)
                 }
-                playlists.forEach { item ->
+                }
+                items(playlists, key = { it.playlist.playlistId }) { item ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

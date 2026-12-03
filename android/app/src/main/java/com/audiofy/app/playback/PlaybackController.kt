@@ -64,6 +64,8 @@ class PlaybackController @Inject constructor(
     private var positionJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var lastRecordedTrackId: String? = null
+    /** Measures real listening time per song for the recommendation profile. */
+    private val listenTracker = ListenTracker()
     private var lastSnapshotPersistMs: Long = 0L
     private var pendingPlayRequest: Triple<List<TrackEntity>, Int, Boolean>? = null
     // Declared before init{} so its initializer can't reset the flag after connectToService() sets it
@@ -203,6 +205,7 @@ class PlaybackController @Inject constructor(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) finishListen()
                 val trackDur = _uiState.value.currentTrack?.durationMs ?: 0L
                 val playerDur = mc.duration.takeIf { it > 0L } ?: trackDur
                 _durationMs.value = playerDur.coerceAtLeast(0L)
@@ -225,6 +228,7 @@ class PlaybackController @Inject constructor(
         positionJob = scope.launch {
             while (true) {
                 val mc = controller
+                listenTracker.tick(isPlaying = mc?.isPlaying == true)
                 if (mc != null && mc.isPlaying) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
                     _positionMs.value = pos
@@ -257,12 +261,36 @@ class PlaybackController @Inject constructor(
             )
         }
         persistPlaybackSnapshot()
+        if (track != null && (mc.playWhenReady || mc.isPlaying) && track.trackId != listenTracker.currentTrackId) {
+            val state = _uiState.value
+            beginListen(track, isPreview = state.isPreviewMode, sourceUrl = state.previewRequest?.sourceUrl)
+        }
         if (track != null && !_uiState.value.isPreviewMode && (mc.playWhenReady || mc.isPlaying) && track.trackId != lastRecordedTrackId) {
             lastRecordedTrackId = track.trackId
             scope.launch(Dispatchers.IO) {
                 repository.recordTrackPlayed(track.trackId)
             }
         }
+    }
+
+    /** Closes the previous song's listen (if any) and starts measuring [track]. */
+    private fun beginListen(track: TrackEntity, isPreview: Boolean, sourceUrl: String?) {
+        val previous = listenTracker.begin(
+            trackId = track.trackId,
+            title = track.title,
+            artist = track.artist,
+            durationMs = track.durationMs,
+            wasPreview = isPreview,
+            videoId = ListenRules.videoIdFor(track.trackId, sourceUrl ?: track.sourceUrl)
+        )
+        saveListen(previous)
+    }
+
+    private fun finishListen() = saveListen(listenTracker.finish())
+
+    private fun saveListen(event: com.audiofy.app.data.local.ListenEventEntity?) {
+        if (event == null) return
+        scope.launch(Dispatchers.IO) { runCatching { repository.recordListen(event) } }
     }
 
     private fun ensureForegroundMediaServiceStarted() {
@@ -361,6 +389,7 @@ class PlaybackController @Inject constructor(
         mc.prepare()
         mc.play()
         persistPlaybackSnapshot(overridePositionMs = 0L)
+        beginListen(previewTrack, isPreview = true, sourceUrl = request.sourceUrl)
     }
 
     fun playTrack(track: TrackEntity, queue: List<TrackEntity> = listOf(track)) {
@@ -402,6 +431,7 @@ class PlaybackController @Inject constructor(
         persistPlaybackSnapshot(overridePositionMs = 0L)
 
         val started = tracks[clampedIndex]
+        beginListen(started, isPreview = false, sourceUrl = null)
         lastRecordedTrackId = started.trackId
         scope.launch(Dispatchers.IO) {
             repository.recordTrackPlayed(started.trackId)

@@ -4,6 +4,7 @@ import android.content.Context
 import com.audiofy.app.data.importer.YouTubeAudioResolver
 import com.audiofy.app.data.storage.MediaStoreWriter
 import com.audiofy.app.data.storage.TrackTextHeuristics
+import com.audiofy.app.data.youtube.YouTubeMusicInnerTube
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -19,12 +20,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -62,7 +60,8 @@ class LyricsClient @Inject constructor(
     @ApplicationContext private val context: Context,
     private val httpClient: OkHttpClient,
     private val json: Json,
-    private val youtubeResolver: YouTubeAudioResolver
+    private val youtubeResolver: YouTubeAudioResolver,
+    private val innerTube: YouTubeMusicInnerTube
 ) {
     suspend fun fetchLyrics(
         trackKey: String,
@@ -163,29 +162,7 @@ class LyricsClient @Inject constructor(
         return LyricsPayload(trackKey = "", plainLines = lines, source = "YouTube Music").takeUnless { it.isEmpty }
     }
 
-    private fun innertube(endpoint: String, extra: JsonObject): JsonElement? = runCatching {
-        val body = buildJsonObject {
-            putJsonObject("context") {
-                putJsonObject("client") {
-                    put("clientName", "WEB_REMIX")
-                    put("clientVersion", YTM_CLIENT_VERSION)
-                    put("hl", "en")
-                }
-            }
-            extra.forEach { (k, v) -> put(k, v) }
-        }
-        val req = Request.Builder()
-            .url("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
-            .header("User-Agent", BROWSER_UA)
-            .header("Origin", "https://music.youtube.com")
-            .header("Referer", "https://music.youtube.com/")
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            resp.body?.string()?.let { json.parseToJsonElement(it) }
-        }
-    }.getOrNull()
+    private fun innertube(endpoint: String, extra: JsonObject): JsonElement? = innerTube.call(endpoint, extra)
 
     // ---- Video captions -----------------------------------------------------------------------
 
@@ -221,9 +198,6 @@ class LyricsClient @Inject constructor(
     companion object {
         private const val MISS_TTL_MS = 7L * 24 * 60 * 60 * 1000
         private const val ALGO_VERSION = 2
-        private const val YTM_CLIENT_VERSION = "1.20241127.01.00"
-        private const val BROWSER_UA =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
         private val LRC_TAG_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?]""")
         private val VTT_CUE_REGEX = Regex("""^(?:(\d+):)?(\d{2}):(\d{2})\.(\d{3})\s+-->""")

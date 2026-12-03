@@ -1,0 +1,136 @@
+package com.audiofy.app.data.youtube
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Minimal, key-less client for YouTube Music's web API (the "WEB_REMIX" InnerTube client).
+ * Shared by lyrics (next/browse for the lyrics tab) and recommendations (song radio).
+ * Blocking: call from Dispatchers.IO.
+ */
+@Singleton
+class YouTubeMusicInnerTube @Inject constructor(
+    private val httpClient: OkHttpClient,
+    private val json: Json
+) {
+    /** POSTs to music.youtube.com/youtubei/v1/[endpoint]; null on any network / HTTP / parse failure. */
+    fun call(endpoint: String, extra: JsonObject): JsonElement? = runCatching {
+        val body = buildJsonObject {
+            putJsonObject("context") {
+                putJsonObject("client") {
+                    put("clientName", "WEB_REMIX")
+                    put("clientVersion", CLIENT_VERSION)
+                    put("hl", "en")
+                }
+            }
+            extra.forEach { (k, v) -> put(k, v) }
+        }
+        val req = Request.Builder()
+            .url("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
+            .header("User-Agent", BROWSER_UA)
+            .header("Origin", "https://music.youtube.com")
+            .header("Referer", "https://music.youtube.com/")
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            resp.body?.string()?.let { json.parseToJsonElement(it) }
+        }
+    }.getOrNull()
+
+    /**
+     * "Song radio" for a video: the up-next queue YouTube Music builds from that song
+     * (playlist RDAMVM<id>). The seed itself is left out. Empty on failure.
+     */
+    fun songRadio(videoId: String): List<RadioTrack> {
+        val response = call(
+            "next",
+            buildJsonObject {
+                put("videoId", videoId)
+                put("playlistId", "RDAMVM$videoId")
+                put("isAudioOnly", true)
+            }
+        ) ?: return emptyList()
+        return parseRadio(response).filter { it.videoId != videoId }
+    }
+
+    data class RadioTrack(
+        val videoId: String,
+        val title: String,
+        val artist: String,
+        val durationMs: Long,
+        val thumbnailUrl: String
+    )
+
+    companion object {
+        const val CLIENT_VERSION = "1.20241127.01.00"
+        const val BROWSER_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
+        /**
+         * Pulls every playlistPanelVideoRenderer out of a `next` response, wherever it sits
+         * (the surrounding layout changes often; the renderer itself is stable).
+         */
+        fun parseRadio(root: JsonElement): List<RadioTrack> {
+            val out = mutableListOf<RadioTrack>()
+            fun walk(e: JsonElement) {
+                when (e) {
+                    is JsonObject -> {
+                        (e["playlistPanelVideoRenderer"] as? JsonObject)?.let { r -> toTrack(r)?.let(out::add) }
+                        e.values.forEach(::walk)
+                    }
+                    is JsonArray -> e.forEach(::walk)
+                    else -> Unit
+                }
+            }
+            walk(root)
+            return out.distinctBy { it.videoId }
+        }
+
+        private fun toTrack(r: JsonObject): RadioTrack? {
+            val id = r.str("videoId")?.takeIf { it.length == 11 } ?: return null
+            val title = runsText(r["title"]).ifBlank { return null }
+            // Byline: "Artist & Artist • Album • 2021"; the artist is everything before the first " • "
+            val byline = runs(r["longBylineText"]).ifEmpty { runs(r["shortBylineText"]) }
+            val artist = byline.takeWhile { it.trim() != "•" }.joinToString("").trim()
+            val length = runsText(r["lengthText"])
+            val thumbs = ((r["thumbnail"] as? JsonObject)?.get("thumbnails") as? JsonArray)
+                ?.mapNotNull { (it as? JsonObject)?.str("url") }.orEmpty()
+            return RadioTrack(
+                videoId = id,
+                title = title,
+                artist = artist,
+                durationMs = parseLength(length),
+                thumbnailUrl = thumbs.lastOrNull().orEmpty()
+            )
+        }
+
+        private fun runs(e: JsonElement?): List<String> =
+            ((e as? JsonObject)?.get("runs") as? JsonArray)?.mapNotNull { (it as? JsonObject)?.str("text") }.orEmpty()
+
+        private fun runsText(e: JsonElement?): String =
+            runs(e).joinToString("").ifBlank { (e as? JsonObject)?.str("simpleText").orEmpty() }.trim()
+
+        private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+        /** "3:45" / "1:02:03" → milliseconds; 0 when unknown. */
+        fun parseLength(text: String): Long {
+            val parts = text.trim().split(':').map { it.toLongOrNull() ?: return 0L }
+            if (parts.isEmpty() || parts.size > 3) return 0L
+            return parts.fold(0L) { acc, p -> acc * 60 + p } * 1000
+        }
+    }
+}

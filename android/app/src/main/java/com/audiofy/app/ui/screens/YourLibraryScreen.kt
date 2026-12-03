@@ -27,10 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
@@ -60,9 +58,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.audiofy.app.data.local.PlaylistWithCount
 import com.audiofy.app.data.local.TrackEntity
-import com.audiofy.app.data.model.AlbumSummary
-import com.audiofy.app.data.model.ArtistSummary
-import com.audiofy.app.data.model.FolderSummary
 import com.audiofy.app.data.model.PlaylistSource
 import com.audiofy.app.ui.components.ArtworkImage
 import com.audiofy.app.ui.theme.ObsidianBg
@@ -77,7 +72,8 @@ import com.audiofy.app.ui.theme.PurpleSoft
 import com.audiofy.app.ui.theme.TextPrimary
 import com.audiofy.app.ui.theme.TextSecondary
 
-enum class LibraryKind(val label: String) { PLAYLIST("Playlists"), ARTIST("Artists"), ALBUM("Albums"), FOLDER("Folders") }
+/** Library filter chips: playlists imported from a link/search vs. playlists the user made. */
+enum class LibraryKind(val label: String) { IMPORTED("Imported"), MINE("Made by you") }
 enum class LibrarySort(val id: String, val label: String) {
     RECENTS("recents", "Recents"), ADDED("added", "Recently added"), AZ("az", "Alphabetical");
 
@@ -96,51 +92,25 @@ data class LibraryEntry(
     val addedAt: Long
 )
 
-/** Pure builders/sorters for the library list, unit tested in LibrarySorterTest. */
+/**
+ * Pure builders/sorters for the library list, unit tested in LibrarySorterTest.
+ * The library lists playlists only (imported + user-made); every song lives in the pinned "All songs".
+ */
 object LibrarySorter {
-    fun build(
-        playlists: List<PlaylistWithCount>,
-        artists: List<ArtistSummary>,
-        albums: List<AlbumSummary>,
-        folders: List<FolderSummary>,
-        tracks: List<TrackEntity>
-    ): List<LibraryEntry> {
-        fun activity(t: TrackEntity) = maxOf(t.lastPlayedAt, t.dateAdded)
-        val byArtist = tracks.groupBy { it.artist }
-        val byAlbum = tracks.groupBy { it.album }
-        val byFolder = tracks.groupBy { it.folderPath }
-        return buildList {
-            playlists.forEach { p ->
-                add(
-                    LibraryEntry(
-                        key = "playlist:${p.playlist.playlistId}",
-                        kind = LibraryKind.PLAYLIST,
-                        title = p.playlist.name,
-                        subtitle = if (p.playlist.source == PlaylistSource.SPOTIFY_IMPORT || p.playlist.source == PlaylistSource.YOUTUBE_IMPORT) {
-                            "Playlist • Imported • ${p.trackCount} songs"
-                        } else "Playlist • ${p.trackCount} songs",
-                        artwork = p.playlist.coverImagePath,
-                        recentAt = p.playlist.updatedAt,
-                        addedAt = p.playlist.createdAt
-                    )
-                )
-            }
-            artists.forEach { a ->
-                val t = byArtist[a.artistName].orEmpty()
-                add(LibraryEntry("artist:${a.artistName}", LibraryKind.ARTIST, a.artistName, "Artist • ${a.trackCount} songs", a.artworkUri,
-                    t.maxOfOrNull(::activity) ?: 0L, t.minOfOrNull { it.dateAdded } ?: 0L))
-            }
-            albums.forEach { al ->
-                val t = byAlbum[al.albumName].orEmpty()
-                add(LibraryEntry("album:${al.albumName}", LibraryKind.ALBUM, al.albumName, "Album • ${al.artistName}", al.artworkUri,
-                    t.maxOfOrNull(::activity) ?: 0L, t.minOfOrNull { it.dateAdded } ?: 0L))
-            }
-            folders.forEach { f ->
-                val t = byFolder[f.folderPath].orEmpty()
-                add(LibraryEntry("folder:${f.folderPath}", LibraryKind.FOLDER, f.folderName, "Folder • ${f.trackCount} songs", f.artworkUri,
-                    t.maxOfOrNull(::activity) ?: 0L, t.minOfOrNull { it.dateAdded } ?: 0L))
-            }
-        }
+    fun isImported(source: PlaylistSource) =
+        source == PlaylistSource.SPOTIFY_IMPORT || source == PlaylistSource.YOUTUBE_IMPORT
+
+    fun build(playlists: List<PlaylistWithCount>): List<LibraryEntry> = playlists.map { p ->
+        val imported = isImported(p.playlist.source)
+        LibraryEntry(
+            key = "playlist:${p.playlist.playlistId}",
+            kind = if (imported) LibraryKind.IMPORTED else LibraryKind.MINE,
+            title = p.playlist.name,
+            subtitle = if (imported) "Playlist • Imported • ${p.trackCount} songs" else "Playlist • ${p.trackCount} songs",
+            artwork = p.playlist.coverImagePath,
+            recentAt = p.playlist.updatedAt,
+            addedAt = p.playlist.createdAt
+        )
     }
 
     fun filterAndSort(entries: List<LibraryEntry>, kind: LibraryKind?, query: String, sort: LibrarySort): List<LibraryEntry> {
@@ -160,12 +130,7 @@ private data class PinnedCollection(val type: String, val title: String, val cou
 @Composable
 fun YourLibraryScreen(
     playlists: List<PlaylistWithCount>,
-    artists: List<ArtistSummary>,
-    albums: List<AlbumSummary>,
-    folders: List<FolderSummary>,
     allTracks: List<TrackEntity>,
-    downloadedCount: Int,
-    localCount: Int,
     sort: LibrarySort,
     isGrid: Boolean,
     onSortChange: (LibrarySort) -> Unit,
@@ -179,25 +144,14 @@ fun YourLibraryScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var sortMenu by remember { mutableStateOf(false) }
 
-    val entries = remember(playlists, artists, albums, folders, allTracks) {
-        LibrarySorter.build(playlists, artists, albums, folders, allTracks)
-    }
+    val entries = remember(playlists) { LibrarySorter.build(playlists) }
     val shown = remember(entries, kind, query, sort) { LibrarySorter.filterAndSort(entries, kind, query, sort) }
+    // The one default collection: every song on the phone, downloaded or not.
     val pinned = listOf(
-        PinnedCollection("downloads", "Downloads", downloadedCount, Icons.Rounded.Download),
-        PinnedCollection("local", "On this phone", localCount, Icons.Rounded.PhoneAndroid),
         PinnedCollection("all", "All songs", allTracks.size, Icons.Rounded.LibraryMusic)
     ).filter { kind == null && query.isBlank() }
 
-    val open: (LibraryEntry) -> Unit = { e ->
-        val value = e.key.substringAfter(':')
-        when (e.kind) {
-            LibraryKind.PLAYLIST -> onOpenPlaylist(value)
-            LibraryKind.ARTIST -> onOpenCollection("artist", value, e.title)
-            LibraryKind.ALBUM -> onOpenCollection("album", value, e.title)
-            LibraryKind.FOLDER -> onOpenCollection("folder", value, e.title)
-        }
-    }
+    val open: (LibraryEntry) -> Unit = { e -> onOpenPlaylist(e.key.substringAfter(':')) }
 
     Column(Modifier.fillMaxSize().background(ObsidianBg)) {
         // Header
@@ -217,7 +171,7 @@ fun YourLibraryScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search playlists, artists, albums", color = TextSecondary) },
+                placeholder = { Text("Search your playlists", color = TextSecondary) },
                 leadingIcon = { Icon(Icons.Rounded.Search, null, tint = PurpleSoft) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -284,7 +238,7 @@ fun YourLibraryScreen(
         val empty = pinned.isEmpty() && shown.isEmpty()
         if (empty) {
             Text(
-                if (query.isNotBlank()) "Nothing in your library matches \"$query\"." else "Nothing here yet. Create a playlist or download some songs.",
+                if (query.isNotBlank()) "Nothing in your library matches \"$query\"." else "Nothing here yet. Create a playlist or import one from Search.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
                 modifier = Modifier.padding(24.dp)
@@ -339,8 +293,8 @@ private fun EntryRow(e: LibraryEntry, onClick: () -> Unit) {
         ArtworkImage(
             uri = e.artwork,
             contentDescription = e.title,
-            modifier = Modifier.size(64.dp).then(if (e.kind == LibraryKind.ARTIST) Modifier.clip(CircleShape) else Modifier),
-            cornerRadius = if (e.kind == LibraryKind.ARTIST) 32.dp else 8.dp
+            modifier = Modifier.size(64.dp),
+            cornerRadius = 8.dp
         )
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -366,7 +320,7 @@ private fun EntryGridTile(e: LibraryEntry, onClick: () -> Unit) {
             uri = e.artwork,
             contentDescription = e.title,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-            cornerRadius = if (e.kind == LibraryKind.ARTIST) 200.dp else 8.dp
+            cornerRadius = 8.dp
         )
         Text(e.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
         Text(e.subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

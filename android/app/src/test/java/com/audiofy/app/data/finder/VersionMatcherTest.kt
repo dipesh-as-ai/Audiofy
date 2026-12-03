@@ -115,6 +115,30 @@ class VersionMatcherTest {
     }
 
     @Test
+    fun `escaped quotes inside a credited song name survive`() {
+        val plain = PlatformCredits.parseInstagramEmbed(
+            """{"clips_music_attribution_info":{"artist_name":"A \"B\" C","song_name":"Song \"Remix\" \\ Edit","uses_original_audio":false}}"""
+        )
+        assertEquals("Song \"Remix\" \\ Edit", plain.credit?.title)
+        assertEquals("A \"B\" C", plain.credit?.artist)
+
+        // Same object escaped one level deeper (as embedded in a JS string)
+        val nested = PlatformCredits.parseInstagramEmbed(
+            """x clips_music_attribution_info\":{\"artist_name\":\"Duo\",\"song_name\":\"Song \\\"Remix\\\"\",\"uses_original_audio\":false} y"""
+        )
+        assertEquals("Song \"Remix\"", nested.credit?.title)
+        assertEquals("Duo", nested.credit?.artist)
+    }
+
+    @Test
+    fun `instagram app share links are not mistaken for a shortcode`() {
+        assertNull(PlatformCredits.instagramShortcode("https://www.instagram.com/share/reel/BAxYz123/"))
+        assertNull(PlatformCredits.instagramShortcode("https://www.instagram.com/share/p/BAxYz123/"))
+        assertEquals("C1abc", PlatformCredits.instagramShortcode("https://www.instagram.com/someuser/reel/C1abc/"))
+        assertEquals("C2xyz", PlatformCredits.instagramShortcode("https://instagram.com/p/C2xyz"))
+    }
+
+    @Test
     fun `deep unescape peels several levels`() {
         assertEquals("https://a.b/c?x=%3D", PlatformCredits.deepUnescape("""https:\\\/\\\/a.b\\\/c?x=\\u00253D"""))
         assertEquals("plain", PlatformCredits.deepUnescape("plain"))

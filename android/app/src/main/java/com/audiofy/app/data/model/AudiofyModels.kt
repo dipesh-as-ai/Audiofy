@@ -81,16 +81,6 @@ data class FolderSummary(
     val artworkUri: String?
 )
 
-enum class LibraryFilter {
-    ALL,
-    DOWNLOADED,
-    PLAYLISTS,
-    LOCAL_SONGS,
-    ARTISTS,
-    ALBUMS,
-    FOLDERS
-}
-
 enum class SortOrder(val label: String) {
     RECENTLY_ADDED("Recently Added"),
     TITLE_ASC("Title (A-Z)"),
@@ -201,22 +191,3 @@ data class ExploreTrackHighlight(
     val rank: Int = 0
 )
 
-@Immutable
-data class MusicBlogPost(
-    val id: String,
-    val sourceName: String,
-    val headline: String,
-    val trackTitle: String,
-    val artistName: String,
-    val articleUrl: String,
-    val coverUrl: String = "",
-    val publishedLabel: String = ""
-)
-
-@Immutable
-data class ExploreDiscoveryBundle(
-    val mostPlayedOnSpotify: List<ExploreTrackHighlight> = emptyList(),
-    val allTimeFavorites: List<ExploreTrackHighlight> = emptyList(),
-    val underratedGems: List<ExploreTrackHighlight> = emptyList(),
-    val blogHighlights: List<MusicBlogPost> = emptyList()
-)

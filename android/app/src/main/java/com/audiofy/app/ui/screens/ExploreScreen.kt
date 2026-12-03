@@ -2,7 +2,9 @@ package com.audiofy.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
@@ -33,6 +37,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,7 +62,8 @@ import androidx.compose.ui.unit.dp
 import com.audiofy.app.data.local.TrackEntity
 import com.audiofy.app.data.model.ChartTrackItem
 import com.audiofy.app.data.model.ExploreTrackHighlight
-import com.audiofy.app.data.model.MusicBlogPost
+import com.audiofy.app.data.recs.RecommendationsState
+import com.audiofy.app.data.recs.ScoredRec
 import com.audiofy.app.data.model.PreviewTrackRequest
 import com.audiofy.app.data.model.SpotifyMetadata
 import com.audiofy.app.data.model.SpotifyTrackMeta
@@ -90,9 +97,15 @@ fun ExploreScreen(
     onPreviewTrack: (PreviewTrackRequest) -> Unit,
     onDownloadChartTrack: (ChartTrackItem) -> Unit,
     onDownloadExploreHighlight: (ExploreTrackHighlight) -> Unit,
-    onDownloadBlogPick: (MusicBlogPost) -> Unit,
-    onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit
+    onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
+    recommendations: RecommendationsState = RecommendationsState(),
+    heavyRotation: List<TrackEntity> = emptyList(),
+    onNotInterested: (ExploreTrackHighlight) -> Unit = {}
 ) {
+    // Fully personalised once there is enough listening; charts only as the cold-start fallback
+    val personalised = !recommendations.isColdStart && recommendations.rows.isNotEmpty()
+    val showCharts = !personalised && !(recommendations.hasLoaded && !recommendations.isColdStart && recommendations.isRefreshing)
+
     LaunchedEffect(Unit) {
         onLoadExplore(false)
     }
@@ -119,10 +132,11 @@ fun ExploreScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Explore", style = MaterialTheme.typography.headlineLarge)
                     Text(
-                        text = if (state.charts.chartDate.isNotBlank()) {
-                            "Live charts (${state.charts.chartDate}) & playlists"
-                        } else {
-                            "Charts and playlists, ready to download"
+                        text = when {
+                            personalised -> "Picked for you from what you listen to"
+                            recommendations.isRefreshing -> "Finding songs for you…"
+                            state.charts.chartDate.isNotBlank() -> "Live charts (${state.charts.chartDate}) & playlists"
+                            else -> "Charts and playlists, ready to download"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = PurpleSoft
@@ -134,6 +148,72 @@ fun ExploreScreen(
             }
         }
 
+        if (personalised) {
+            recommendations.rows.forEach { row ->
+                item(key = "rec_${row.id}") {
+                    ExploreHighlightCarousel(
+                        title = row.title,
+                        subtitle = row.subtitle,
+                        items = row.items.map { it.toHighlight(badgeFor(row.id)) },
+                        isLoading = false,
+                        downloadedBySpotifyId = downloadedBySpotifyId,
+                        downloadedTracks = downloadedTracks,
+                        activeSpotifyIds = activeSpotifyIds,
+                        albumLabel = row.title,
+                        onPreviewTrack = onPreviewTrack,
+                        onDownloadHighlight = onDownloadExploreHighlight,
+                        onPlayTrack = onPlayTrack,
+                        onNotInterested = onNotInterested
+                    )
+                }
+            }
+            if (heavyRotation.size >= 3) {
+                item(key = "heavy_rotation") {
+                    HeavyRotationRow(tracks = heavyRotation, onPlayTrack = onPlayTrack)
+                }
+            }
+        } else if (!showCharts) {
+            item(key = "recs_loading") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(color = PurpleGlow, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Finding songs for you…", color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+
+        if (showCharts && recommendations.hasLoaded) {
+            item(key = "cold_start_hint") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(PurpleDeep.copy(alpha = 0.55f))
+                        .border(1.dp, PurplePrimary.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = PurpleGlow, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = if (recommendations.isColdStart) {
+                            "Play a few songs and this page learns your taste. Until then, here's what's popular."
+                        } else {
+                            "Your picks are on the way. Meanwhile, here's what's popular (tap refresh to try again)."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary
+                    )
+                }
+            }
+        }
+
+        if (showCharts) {
         // Curated Spotify Playlists Carousel
         item {
             Row(
@@ -179,84 +259,6 @@ fun ExploreScreen(
                         )
                     }
                 }
-            }
-        }
-
-        // Most Played on Spotify (All-Time Most Streamed Songs)
-        if (state.mostPlayedOnSpotify.isNotEmpty() || state.isLoadingDiscovery) {
-            item {
-                ExploreHighlightCarousel(
-                    title = "Most played worldwide",
-                    subtitle = "All-time global stream leaders • Tap to preview",
-                    items = state.mostPlayedOnSpotify,
-                    isLoading = state.isLoadingDiscovery && state.mostPlayedOnSpotify.isEmpty(),
-                    downloadedBySpotifyId = downloadedBySpotifyId,
-                    downloadedTracks = downloadedTracks,
-                    activeSpotifyIds = activeSpotifyIds,
-                    albumLabel = "Most played worldwide",
-                    onPreviewTrack = onPreviewTrack,
-                    onDownloadHighlight = onDownloadExploreHighlight,
-                    onPlayTrack = onPlayTrack
-                )
-            }
-        }
-
-        // All-Time Favorites
-        if (state.allTimeFavorites.isNotEmpty()) {
-            item {
-                ExploreHighlightCarousel(
-                    title = "All-time classics",
-                    subtitle = "Iconic classics from the biggest throwback playlists",
-                    items = state.allTimeFavorites,
-                    isLoading = false,
-                    downloadedBySpotifyId = downloadedBySpotifyId,
-                    downloadedTracks = downloadedTracks,
-                    activeSpotifyIds = activeSpotifyIds,
-                    albumLabel = "All-time classics",
-                    onPreviewTrack = onPreviewTrack,
-                    onDownloadHighlight = onDownloadExploreHighlight,
-                    onPlayTrack = onPlayTrack
-                )
-            }
-        }
-
-        // Underrated Gems
-        if (state.underratedGems.isNotEmpty()) {
-            item {
-                ExploreHighlightCarousel(
-                    title = "Underrated Gems",
-                    subtitle = "Indie & under-the-radar picks",
-                    items = state.underratedGems,
-                    isLoading = false,
-                    downloadedBySpotifyId = downloadedBySpotifyId,
-                    downloadedTracks = downloadedTracks,
-                    activeSpotifyIds = activeSpotifyIds,
-                    albumLabel = "Underrated Gems",
-                    onPreviewTrack = onPreviewTrack,
-                    onDownloadHighlight = onDownloadExploreHighlight,
-                    onPlayTrack = onPlayTrack
-                )
-            }
-        }
-
-        // Popular Music Blogs Picks
-        if (state.blogHighlights.isNotEmpty()) {
-            item {
-                MusicBlogsCarousel(
-                    posts = state.blogHighlights,
-                    onPreviewPost = { post ->
-                        onPreviewTrack(
-                            PreviewTrackRequest(
-                                id = post.id,
-                                title = post.trackTitle.ifBlank { post.headline },
-                                artist = post.artistName.ifBlank { post.sourceName },
-                                album = "${post.sourceName} Blog Pick",
-                                coverUrl = post.coverUrl
-                            )
-                        )
-                    },
-                    onDownloadPost = onDownloadBlogPick
-                )
             }
         }
 
@@ -414,6 +416,64 @@ fun ExploreScreen(
                             Icon(Icons.Rounded.Download, contentDescription = "Download", tint = PurpleSoft)
                         }
                     }
+                }
+            }
+        }
+        } // showCharts
+    }
+}
+
+private fun badgeFor(rowId: String): String = when {
+    rowId == "made_for_you" -> "For you"
+    rowId.startsWith("because_") -> "Radio"
+    rowId.startsWith("more_") -> "Top song"
+    rowId == "discover" -> "New artist"
+    else -> "Pick"
+}
+
+/** A recommendation as an Explore card: preview streams the exact video, download keeps it. */
+private fun ScoredRec.toHighlight(badge: String): ExploreTrackHighlight {
+    val c = candidate
+    return ExploreTrackHighlight(
+        id = "yt_${c.videoId}",
+        title = c.title,
+        artist = c.artist,
+        badgeLabel = badge,
+        subtitle = c.artist,
+        coverUrl = c.thumbnailUrl.ifBlank { "https://i.ytimg.com/vi/${c.videoId}/hqdefault.jpg" },
+        durationMs = c.durationMs,
+        sourceUrl = "https://www.youtube.com/watch?v=${c.videoId}"
+    )
+}
+
+/** Songs the user plays the most (already on the phone): one tap plays them, works offline. */
+@Composable
+private fun HeavyRotationRow(tracks: List<TrackEntity>, onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit) {
+    Column(modifier = Modifier.padding(top = 18.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            Text("Your heavy rotation", style = MaterialTheme.typography.headlineMedium)
+            Text("The songs you keep coming back to", style = MaterialTheme.typography.bodySmall, color = PurpleSoft)
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(tracks.take(15), key = { "heavy_${it.trackId}" }) { track ->
+                Column(
+                    modifier = Modifier
+                        .width(136.dp)
+                        .clickable { onPlayTrack(track, tracks) }
+                ) {
+                    ArtworkImage(
+                        uri = track.artworkUri,
+                        contentDescription = track.title,
+                        modifier = Modifier.size(136.dp),
+                        cornerRadius = 10.dp
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(track.title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -598,6 +658,7 @@ fun CollectionPreviewBottomSheet(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ExploreHighlightCarousel(
     title: String,
@@ -610,8 +671,10 @@ private fun ExploreHighlightCarousel(
     albumLabel: String,
     onPreviewTrack: (PreviewTrackRequest) -> Unit,
     onDownloadHighlight: (ExploreTrackHighlight) -> Unit,
-    onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit
+    onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
+    onNotInterested: ((ExploreTrackHighlight) -> Unit)? = null
 ) {
+    var menuForId by remember { mutableStateOf<String?>(null) }
     Column(modifier = Modifier.padding(top = 18.dp)) {
         Row(
             modifier = Modifier
@@ -637,29 +700,35 @@ private fun ExploreHighlightCarousel(
                 items(items, key = { "${albumLabel}_${it.id}" }) { song ->
                     val localMatch = downloadedBySpotifyId[song.id]
                     val isQueued = song.id in activeSpotifyIds
+                    Box {
                     Column(
                         modifier = Modifier
                             .width(152.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(ObsidianSurfaceElevated)
                             .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
-                            .clickable {
-                                if (localMatch != null) {
-                                    onPlayTrack(localMatch, downloadedTracks)
-                                } else {
-                                    onPreviewTrack(
-                                        PreviewTrackRequest(
-                                            id = song.id,
-                                            title = song.title,
-                                            artist = song.artist,
-                                            album = albumLabel,
-                                            coverUrl = song.coverUrl,
-                                            durationMs = song.durationMs,
-                                            sourceUrl = song.sourceUrl
+                            .combinedClickable(
+                                onLongClick = if (onNotInterested != null && localMatch == null) {
+                                    { menuForId = song.id }
+                                } else null,
+                                onClick = {
+                                    if (localMatch != null) {
+                                        onPlayTrack(localMatch, downloadedTracks)
+                                    } else {
+                                        onPreviewTrack(
+                                            PreviewTrackRequest(
+                                                id = song.id,
+                                                title = song.title,
+                                                artist = song.artist,
+                                                album = albumLabel,
+                                                coverUrl = song.coverUrl,
+                                                durationMs = song.durationMs,
+                                                sourceUrl = song.sourceUrl
+                                            )
                                         )
-                                    )
+                                    }
                                 }
-                            }
+                            )
                             .padding(8.dp)
                     ) {
                         Box {
@@ -730,106 +799,20 @@ private fun ExploreHighlightCarousel(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MusicBlogsCarousel(
-    posts: List<MusicBlogPost>,
-    onPreviewPost: (MusicBlogPost) -> Unit,
-    onDownloadPost: (MusicBlogPost) -> Unit
-) {
-    Column(modifier = Modifier.padding(top = 18.dp)) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-            Text("Popular Music Blogs", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                text = "Fresh picks from Stereogum, Pitchfork, NME & Consequence",
-                style = MaterialTheme.typography.bodySmall,
-                color = PurpleSoft
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(posts, key = { it.id }) { post ->
-                Column(
-                    modifier = Modifier
-                        .width(236.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ObsidianSurfaceElevated)
-                        .border(1.dp, PurplePrimary.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                        .clickable { onPreviewPost(post) }
-                        .padding(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ArtworkImage(
-                            uri = post.coverUrl.ifBlank { null },
-                            contentDescription = post.trackTitle.ifBlank { post.headline },
-                            modifier = Modifier.size(56.dp),
-                            cornerRadius = 8.dp
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = post.sourceName.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = PurpleBadgeText,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(PurpleDeep)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = post.trackTitle.ifBlank { post.headline },
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (post.artistName.isNotBlank()) {
-                                Text(
-                                    text = post.artistName,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = PurpleSoft,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                    DropdownMenu(
+                        expanded = menuForId == song.id,
+                        onDismissRequest = { menuForId = null },
+                        modifier = Modifier.background(ObsidianSurfaceElevated)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Not interested", color = TextPrimary) },
+                            leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null, tint = TextSecondary) },
+                            onClick = {
+                                menuForId = null
+                                onNotInterested?.invoke(song)
                             }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = post.headline,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = post.publishedLabel.ifBlank { "Tap to preview" },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1
                         )
-                        IconButton(
-                            onClick = { onDownloadPost(post) },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Download,
-                                contentDescription = "Download blog pick",
-                                tint = PurpleSoft,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                    }
                     }
                 }
             }

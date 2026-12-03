@@ -61,6 +61,16 @@ class AudiofyPreferences @Inject constructor(
         get() = prefs.getString(KEY_UPDATE_DISMISSED, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_UPDATE_DISMISSED, value).apply()
 
+    // ---- Recommendations: songs the user marked "Not interested" (normalised song keys) ----
+    val notInterestedKeys: Set<String>
+        get() = prefs.getStringSet(KEY_NOT_INTERESTED, emptySet()).orEmpty()
+
+    fun addNotInterested(key: String) {
+        // Copy: SharedPreferences must not be handed back the set it returned
+        val updated = (notInterestedKeys + key).toList().takeLast(500).toSet()
+        prefs.edit().putStringSet(KEY_NOT_INTERESTED, updated).apply()
+    }
+
     fun incrementSongsPlayed() = prefs.edit().putInt(KEY_SONGS_PLAYED, songsPlayed + 1).apply()
     fun markReviewed() = prefs.edit().putBoolean(KEY_REVIEWED, true).apply()
     fun dismissReviewPrompt() = prefs.edit()
@@ -98,6 +108,7 @@ class AudiofyPreferences @Inject constructor(
         private const val KEY_EXCLUDE_VOICE = "exclude_voice"
         private const val KEY_MAX_WORKERS = "max_workers"
         private const val KEY_THEME = "theme_id"
+        private const val KEY_NOT_INTERESTED = "recs_not_interested"
         private const val KEY_LIBRARY_SORT = "library_sort"
         private const val KEY_LIBRARY_GRID = "library_grid"
         private const val KEY_FIRST_OPEN = "first_open_at"

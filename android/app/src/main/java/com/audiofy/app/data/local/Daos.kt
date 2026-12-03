@@ -44,17 +44,6 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE playCount > 0 ORDER BY playCount DESC LIMIT 25")
     fun observeMostPlayed(): Flow<List<TrackEntity>>
 
-    @Query(
-        """
-        SELECT * FROM tracks
-        WHERE title LIKE '%' || :query || '%'
-           OR artist LIKE '%' || :query || '%'
-           OR album LIKE '%' || :query || '%'
-        ORDER BY title COLLATE NOCASE ASC
-        """
-    )
-    fun searchTracks(query: String): Flow<List<TrackEntity>>
-
     @Query("SELECT * FROM tracks WHERE trackId = :trackId LIMIT 1")
     suspend fun getTrackById(trackId: String): TrackEntity?
 
@@ -156,6 +145,16 @@ interface PlaylistDao {
         touchPlaylist(playlistId, System.currentTimeMillis())
     }
 
+    /** Songs the user put in their own playlists (a strong "I like this" signal for recommendations). */
+    @Query(
+        """
+        SELECT c.trackId FROM playlist_track_cross_ref c
+        INNER JOIN playlists p ON p.playlistId = c.playlistId
+        WHERE p.source = 'USER_CREATED'
+        """
+    )
+    suspend fun userPlaylistTrackIds(): List<String>
+
     @Transaction
     suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<String>) {
         if (trackIds.isEmpty()) return
@@ -232,4 +231,20 @@ interface DownloadDao {
 
     @Query("DELETE FROM download_jobs WHERE jobId = :jobId")
     suspend fun deleteJob(jobId: String)
+}
+
+@Dao
+interface ListenDao {
+    @Insert
+    suspend fun insert(event: ListenEventEntity)
+
+    /** Emits on every new listen; Explore re-ranks its recommendations on each change. */
+    @Query("SELECT COUNT(*) FROM listen_events")
+    fun observeCount(): Flow<Int>
+
+    @Query("SELECT * FROM listen_events WHERE startedAt >= :sinceMs ORDER BY startedAt DESC LIMIT :limit")
+    suspend fun recent(sinceMs: Long, limit: Int = 2_000): List<ListenEventEntity>
+
+    @Query("DELETE FROM listen_events WHERE startedAt < :cutoffMs")
+    suspend fun deleteOlderThan(cutoffMs: Long)
 }

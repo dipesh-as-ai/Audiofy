@@ -78,7 +78,8 @@ EMBED_HEADERS = {
 }
 
 MAX_VIDEO_BYTES = 25 * 1024 * 1024
-_SHORTCODE_RE = re.compile(r"instagr(?:am\.com|\.am)/(?:[A-Za-z0-9_.]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)")
+# The optional segment is a username; "share/" app links carry a share token, not the shortcode.
+_SHORTCODE_RE = re.compile(r"instagr(?:am\.com|\.am)/(?:(?!share/)[A-Za-z0-9_.]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)")
 _ORIGINAL_AUDIO_RE = re.compile(r"^\s*original (audio|sound)\b", re.I)
 
 
@@ -94,6 +95,27 @@ def deep_unescape(s: str, passes: int = 5) -> str:
     return s
 
 
+def _load_escaped_json(raw: str) -> Dict[str, Any]:
+    """Peel one escaping level at a time and stop as soon as the object parses.
+
+    Unescaping past that point would turn an escaped quote inside a value into a bare one."""
+    s = raw
+    for _ in range(6):
+        try:
+            data = json.loads(s)
+            return data if isinstance(data, dict) else {}
+        except ValueError:
+            pass
+        if "\\" not in s:
+            break
+        try:
+            # An escaped object is valid JSON-string content as-is (its quotes are already escaped)
+            s = json.loads('"' + s + '"')
+        except ValueError:
+            break
+    return {}
+
+
 def parse_embed(page: str) -> Dict[str, Any]:
     """Pulls video_url, the music credit and the caption out of an embed page."""
     video = None
@@ -106,11 +128,7 @@ def parse_embed(page: str) -> Dict[str, Any]:
     music = None
     m = re.search(r'clips_music_attribution_info[\\"]*:(\{.*?\})', page)
     if m:
-        obj = deep_unescape(m.group(1))
-        try:
-            data = json.loads(obj)
-        except ValueError:
-            data = {}
+        data = _load_escaped_json(m.group(1))
         song = (data.get("song_name") or "").strip()
         artist = (data.get("artist_name") or "").strip()
         original = bool(data.get("uses_original_audio")) or bool(_ORIGINAL_AUDIO_RE.match(song))
@@ -217,8 +235,12 @@ class InstagramExtractor(BaseExtractor):
 
     # ---------- public API ----------
     def extract_video(self, url: str) -> dict:
-        clean_url = self.normalize_url(url)
-        code = self.shortcode(clean_url)
+        # Resolve once: for /share/ links this is a network round trip.
+        code = self.shortcode(url)
+        if not code:
+            raise ValueError("Couldn't read this Instagram link. Open the post in Instagram and copy its link again.")
+        kind = "p" if "/p/" in url else ("tv" if "/tv/" in url else "reel")
+        clean_url = f"https://www.instagram.com/{kind}/{code}/"
         print(f"[*] [Instagram Extractor] Analyzing: {clean_url}")
 
         embed = self._fetch_embed(code) if code else None
@@ -239,7 +261,7 @@ class InstagramExtractor(BaseExtractor):
                 print(f"[-] yt-dlp could not read it: {str(e).splitlines()[0][:160]}")
 
         # No video anywhere: treat it as an image post / carousel.
-        return self._extract_post_images(clean_url, embed)
+        return self._extract_post_images(clean_url, embed, code)
 
     def download_video(self, video_url: str, path: str, max_bytes: int = MAX_VIDEO_BYTES) -> int:
         """Downloads the reel video to `path` (capped at max_bytes). Returns the byte count."""
@@ -295,12 +317,17 @@ class InstagramExtractor(BaseExtractor):
             "caption": caption,
         }
 
-    def _extract_post_images(self, url: str, embed: Optional[dict] = None) -> Dict[str, Any]:
+    def _extract_post_images(self, url: str, embed: Optional[dict] = None,
+                             shortcode: Optional[str] = None) -> Dict[str, Any]:
         """Extracts high-resolution images from an Instagram post or carousel."""
-        shortcode = self.shortcode(url) or "post"
+        shortcode = shortcode or self.shortcode(url)
+        if not shortcode:
+            raise ValueError("Couldn't read this Instagram link.")
         page = (embed or {}).get("page")
         if page is None:
             resp = _get(f"https://www.instagram.com/p/{shortcode}/embed/captioned/", headers=EMBED_HEADERS, timeout=20)
+            if resp.status_code != 200:
+                raise RuntimeError(f"Instagram post could not be loaded (HTTP {resp.status_code})")
             page = resp.text
         parsed = parse_embed(page)
         caption, author = parsed["caption"], parsed["author"]

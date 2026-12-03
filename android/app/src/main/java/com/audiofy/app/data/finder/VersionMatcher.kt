@@ -208,8 +208,11 @@ object PlatformCredits {
     fun parseInstagramEmbed(html: String): InstagramReel {
         var originalAudio = false
         val credit = IG_ATTRIBUTION.find(html)?.groupValues?.get(1)?.let { raw ->
-            val obj = deepUnescape(raw)
-            fun field(name: String) = Regex(""""$name"\s*:\s*"((?:[^"\\]|\\.)*)"""").find(obj)?.groupValues?.get(1)?.let(::deepUnescape)
+            // Peel escaping only until the keys are bare JSON, then read each value with the
+            // escape-aware regex and unescape that value alone. Unescaping the whole object
+            // first would turn an escaped quote inside a song name into a bare one.
+            val obj = peelToJsonLevel(raw)
+            fun field(name: String) = Regex(""""$name"\s*:\s*"((?:[^"\\]|\\.)*)"""").find(obj)?.groupValues?.get(1)?.let(::unescapeOnce)
             val song = field("song_name")
             val artist = field("artist_name")
             originalAudio = Regex(""""uses_original_audio"\s*:\s*true""").containsMatchIn(obj) ||
@@ -227,8 +230,24 @@ object PlatformCredits {
         return InstagramReel(credit, video?.takeIf { it.startsWith("http") }, caption, originalAudio)
     }
 
+    /**
+     * Reel/post shortcode from a canonical link. App share links (`/share/reel/<token>`) carry a
+     * share token, not the shortcode, so they return null and the caller follows the redirect.
+     */
     fun instagramShortcode(url: String): String? =
-        Regex("""instagram\.com/(?:[^/]+/)?(?:reel|reels|p|tv)/([A-Za-z0-9_-]+)""").find(url)?.groupValues?.get(1)
+        Regex("""instagram\.com/(?:(?!share/)[^/]+/)?(?:reel|reels|p|tv)/([A-Za-z0-9_-]+)""").find(url)?.groupValues?.get(1)
+
+    private val BARE_KEY = Regex("""(?:^|[^\\])"[a-z_]+"\s*:""")
+
+    /** Undoes one escaping level at a time (max 5) until a `"key":` appears unescaped. */
+    internal fun peelToJsonLevel(input: String): String {
+        var s = input
+        repeat(5) {
+            if ('\\' !in s || BARE_KEY.containsMatchIn(s)) return s
+            s = unescapeOnce(s)
+        }
+        return s
+    }
 
     /** Undoes JSON string escaping repeatedly (max 5 passes) until no backslash escapes are left. */
     fun deepUnescape(input: String): String {
@@ -240,7 +259,7 @@ object PlatformCredits {
         return s
     }
 
-    private fun unescapeOnce(s: String): String {
+    internal fun unescapeOnce(s: String): String {
         val out = StringBuilder(s.length)
         var i = 0
         while (i < s.length) {

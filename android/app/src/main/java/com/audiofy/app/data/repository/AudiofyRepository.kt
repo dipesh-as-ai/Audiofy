@@ -2,6 +2,8 @@ package com.audiofy.app.data.repository
 
 import com.audiofy.app.data.local.DownloadDao
 import com.audiofy.app.data.local.DownloadJobEntity
+import com.audiofy.app.data.local.ListenDao
+import com.audiofy.app.data.local.ListenEventEntity
 import com.audiofy.app.data.local.PlaylistDao
 import com.audiofy.app.data.local.PlaylistEntity
 import com.audiofy.app.data.local.PlaylistWithCount
@@ -21,7 +23,8 @@ import javax.inject.Singleton
 class AudiofyRepository @Inject constructor(
     private val trackDao: TrackDao,
     private val playlistDao: PlaylistDao,
-    private val downloadDao: DownloadDao
+    private val downloadDao: DownloadDao,
+    private val listenDao: ListenDao
 ) {
     val allTracks: Flow<List<TrackEntity>> = trackDao.observeAllTracks()
     val downloadedTracks: Flow<List<TrackEntity>> = trackDao.observeDownloadedTracks()
@@ -81,13 +84,24 @@ class AudiofyRepository @Inject constructor(
     fun observePlaylistTracks(playlistId: String): Flow<List<TrackEntity>> =
         playlistDao.observeTracksForPlaylist(playlistId)
 
-    fun searchTracks(query: String): Flow<List<TrackEntity>> =
-        trackDao.searchTracks(query)
 
 
     suspend fun recordTrackPlayed(trackId: String) {
         trackDao.recordPlay(trackId)
     }
+
+    // ---- Listening history (on-device only; feeds Explore recommendations) ----
+    suspend fun recordListen(event: ListenEventEntity) {
+        listenDao.insert(event)
+        // Keep about half a year of history: plenty for taste, bounded on disk
+        listenDao.deleteOlderThan(System.currentTimeMillis() - LISTEN_HISTORY_MS)
+    }
+
+    val listenCount: Flow<Int> = listenDao.observeCount()
+
+    suspend fun recentListens(sinceMs: Long): List<ListenEventEntity> = listenDao.recent(sinceMs)
+
+    suspend fun userPlaylistTrackIds(): List<String> = playlistDao.userPlaylistTrackIds()
 
     suspend fun createPlaylist(name: String, description: String = ""): String {
         val id = "user_pl_${UUID.randomUUID()}"
@@ -150,3 +164,5 @@ class AudiofyRepository @Inject constructor(
         downloadDao.clearCompleted()
     }
 }
+
+private const val LISTEN_HISTORY_MS = 180L * 24 * 60 * 60 * 1000

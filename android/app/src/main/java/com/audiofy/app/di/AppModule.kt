@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.work.WorkManager
 import com.audiofy.app.data.local.AudiofyDatabase
 import com.audiofy.app.data.local.DownloadDao
+import com.audiofy.app.data.local.ListenDao
 import com.audiofy.app.data.local.PlaylistDao
 import com.audiofy.app.data.local.TrackDao
 import dagger.Module
@@ -34,7 +35,7 @@ object AppModule {
             // Public builds must never silently wipe a user's playlists/library on upgrade.
             // v1 was a pre-release schema; every bump from v2 onward needs an explicit Migration
             // (schemas are exported to app/schemas for MigrationTestHelper).
-            .addMigrations(AudiofyDatabase.MIGRATION_2_3)
+            .addMigrations(AudiofyDatabase.MIGRATION_2_3, AudiofyDatabase.MIGRATION_3_4)
             .fallbackToDestructiveMigrationFrom(1)
             .fallbackToDestructiveMigrationOnDowngrade()
             .build()
@@ -47,6 +48,9 @@ object AppModule {
 
     @Provides
     fun provideDownloadDao(db: AudiofyDatabase): DownloadDao = db.downloadDao()
+
+    @Provides
+    fun provideListenDao(db: AudiofyDatabase): ListenDao = db.listenDao()
 
     @Provides
     @Singleton

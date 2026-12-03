@@ -128,3 +128,27 @@ data class DownloadJobEntity(
     val outputFilePath: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
+
+/**
+ * One listen of one song (downloaded, on-device or a streamed preview). Feeds the on-device
+ * taste profile behind Explore's recommendations; never leaves the phone.
+ */
+@Entity(
+    tableName = "listen_events",
+    indices = [Index(value = ["startedAt"]), Index(value = ["artist"])]
+)
+data class ListenEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: String,
+    /** YouTube video id when known (downloads from YouTube, previews), for "song radio" seeds. */
+    val videoId: String? = null,
+    val title: String,
+    val artist: String,
+    val startedAt: Long,
+    /** Time actually spent playing, not the track position. */
+    val listenedMs: Long,
+    val durationMs: Long,
+    val completed: Boolean,
+    val skipped: Boolean,
+    val wasPreview: Boolean
+)
