@@ -74,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,6 +95,7 @@ import com.audiofy.app.ui.theme.OnAccent
 import com.audiofy.app.ui.theme.ObsidianBorder
 import com.audiofy.app.ui.theme.ObsidianSurface
 import com.audiofy.app.ui.theme.ObsidianSurfaceElevated
+import com.audiofy.app.ui.theme.LocalAudiofyPalette
 import com.audiofy.app.ui.theme.PurpleBadgeText
 import com.audiofy.app.ui.theme.PurpleDeep
 import com.audiofy.app.ui.theme.PurpleGlow
@@ -336,7 +338,7 @@ fun NowPlayingScreen(
                     modifier = Modifier
                         .size(72.dp)
                         .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(PurpleGlow, PurplePrimary)))
+                        .background(if (LocalAudiofyPalette.current.solid) SolidColor(PurplePrimary) else Brush.linearGradient(listOf(PurpleGlow, PurplePrimary)))
                         .clickable(onClick = onTogglePlayPause),
                     contentAlignment = Alignment.Center
                 ) {
@@ -616,9 +618,8 @@ private fun SyncedLyricsCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(
-                Brush.verticalGradient(
-                    listOf(PurpleDeep.copy(alpha = 0.92f), GradientMid)
-                )
+                if (LocalAudiofyPalette.current.solid) SolidColor(ObsidianSurfaceElevated)
+                else Brush.verticalGradient(listOf(PurpleDeep.copy(alpha = 0.92f), GradientMid))
             )
             .border(1.dp, PurplePrimary.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
             .padding(16.dp)

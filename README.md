@@ -26,14 +26,14 @@ Website: **https://dipesh-as-ai.github.io/Audiofy/** · All versions, release no
 
 - **Stream any song:** play it right away without downloading. Heart it, add it to any playlist, or download it whenever you like
 - **Similar songs up next:** a song played on its own is followed by related songs, without end. Playlists still play in order
-- **Explore that learns you:** picks from the song you're playing, the one before and your favourites, sorted into Hindi, English, Phonk and more. Songs you've heard never come back, refresh brings new ones, and it keeps loading as you scroll
+- **Explore that learns you:** picks from the song you're playing, the one before and your favourites, sorted into Hindi, English, Phonk and more. Songs you've heard never come back, refresh brings new ones, and it keeps loading as you scroll. **View all** on any row opens an endless list of songs like it
 - **Whole playlists, one tap:** paste a link and every track downloads in parallel (up to 5 at once)
 - **Offline library:** files land in `Music/Audiofy`, organized by playlist, fully tagged
 - **Playlists tab:** make your own playlists, drag songs into any order, and play or shuffle in one tap
 - **Share playlists and songs:** send a link, and your friend gets the exact same songs in one tap
 - **Updates inside the app:** one tap downloads, checks and installs the newest version
 - **Lyrics for almost every song:** synced lyrics that scroll with the music, even for sped-up and Nightcore versions
-- **Five calm glass looks:** Purple, Midnight, Paper, Forest and Mint
+- **Seven looks:** Purple, Midnight, Paper, Forest and Mint in frosted glass, plus solid Forest (green + black) and solid Midnight (white + black) with flat colours
 - **Equalizer**, sleep timer, lock-screen and Bluetooth controls, background playback
 - Picks up the music already on your phone too
 

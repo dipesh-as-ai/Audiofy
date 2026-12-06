@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -182,14 +183,17 @@ private fun CacheDrawScope.buildGlass(
     val path = Path().apply { addOutline(outline) }
     val nativePath = path.asAndroidPath()
     val rimWidth = if (p.liquid) 1.2.dp.toPx() else 1.dp.toPx()
-    val fillBrush = if (selected) Brush.verticalGradient(listOf(p.pillTop, p.pillBottom))
-    else Brush.verticalGradient(listOf(p.glassTop, p.glassBottom))
+    val fillBrush: Brush = when {
+        p.solid -> SolidColor(if (selected) p.pillTop else p.glassTop)
+        selected -> Brush.verticalGradient(listOf(p.pillTop, p.pillBottom))
+        else -> Brush.verticalGradient(listOf(p.glassTop, p.glassBottom))
+    }
     val sheen = Brush.verticalGradient(
         0f to p.highlight.copy(alpha = if (selected) 0.35f else if (p.liquid) 0.45f else 0.28f),
         0.42f to Color.Transparent,
         endY = size.height
     )
-    val rim = Brush.verticalGradient(listOf(p.rimTop, p.rimBottom))
+    val rim: Brush = if (p.solid) SolidColor(p.rimTop) else Brush.verticalGradient(listOf(p.rimTop, p.rimBottom))
     val specular = Brush.horizontalGradient(0.12f to Color.Transparent, 0.5f to p.highlight, 0.88f to Color.Transparent)
     val glowStrokes = if (glow) listOf(6.dp.toPx() to 0.14f, 2.5.dp.toPx() to 0.34f) else emptyList()
 
@@ -259,7 +263,7 @@ private fun CacheDrawScope.buildGlass(
     }
 
     fun DrawScope.drawRim() {
-        drawLine(
+        if (!p.solid) drawLine(
             specular,
             Offset(surface.width * 0.14f, 1.8.dp.toPx()),
             Offset(surface.width * 0.86f, 1.8.dp.toPx()),
@@ -277,7 +281,7 @@ private fun CacheDrawScope.buildGlass(
             if (liquid && !p.isLight && !selected) drawPath(path, DarkGlassBase)
             drawPath(path, fillBrush)
         }
-        drawPath(path, sheen)
+        if (!p.solid) drawPath(path, sheen)
     }
 
     val pad = if (glow) ceil(4.dp.toPx()) else 1f

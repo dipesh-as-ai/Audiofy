@@ -81,6 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -121,9 +122,8 @@ fun ArtworkImage(
         modifier = modifier
             .clip(shape)
             .background(
-                Brush.linearGradient(
-                    listOf(PurpleDeep, ObsidianSurfaceElevated)
-                )
+                if (LocalAudiofyPalette.current.solid) SolidColor(PurpleDeep)
+                else Brush.linearGradient(listOf(PurpleDeep, ObsidianSurfaceElevated))
             ),
         contentAlignment = Alignment.Center
     ) {

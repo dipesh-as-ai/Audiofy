@@ -64,6 +64,12 @@ sealed interface AppDestination {
         override val saveKey: String = "col_${type}_${value.hashCode()}"
     }
 
+    /** Explore → "View all" on a recommendation row: endless songs like that row. */
+    @Immutable
+    data class ExploreRow(val rowId: String, val title: String) : AppDestination {
+        override val saveKey: String = "explorerow_${rowId.hashCode()}"
+    }
+
     @Immutable
     data object Downloads : AppDestination {
         override val saveKey: String = "downloads"
@@ -78,6 +84,7 @@ sealed interface AppDestination {
         is TabRoot -> "root|${tab.name}"
         is PlaylistDetail -> "playlist|${NavRoutes.encode(playlistId)}"
         is CollectionDetail -> "collection|${NavRoutes.encode(type)}|${NavRoutes.encode(value)}|${NavRoutes.encode(label)}"
+        is ExploreRow -> "explorerow|${NavRoutes.encode(rowId)}|${NavRoutes.encode(title)}"
         Downloads -> "downloads"
         Settings -> "settings"
     }
@@ -97,6 +104,7 @@ sealed interface AppDestination {
                         label = NavRoutes.decode(parts[3])
                     )
                 } else null
+                "explorerow" -> if (parts.size >= 3) ExploreRow(NavRoutes.decode(parts[1]), NavRoutes.decode(parts[2])) else null
                 "downloads" -> Downloads
                 "settings" -> Settings
                 else -> null

@@ -265,14 +265,7 @@ class ExploreFeedRepository @Inject constructor(
         }
     }
 
-    private suspend fun related(videoId: String): List<RadioCandidate> {
-        val radio = runCatching { innerTube.songRadio(videoId) }.getOrDefault(emptyList())
-        if (radio.isNotEmpty()) return radio.map { RadioCandidate(it.videoId, it.title, it.artist, it.thumbnailUrl, it.durationMs) }
-        return runCatching { youtube.relatedSongs(videoId, 25) }.getOrDefault(emptyList()).mapNotNull { item ->
-            val id = YouTubeAudioResolver.extractVideoId(item.sourceUrl) ?: return@mapNotNull null
-            RadioCandidate(id, item.title, item.subtitle, item.coverUrl, item.durationMs)
-        }
-    }
+    private suspend fun related(videoId: String): List<RadioCandidate> = RelatedSongs.of(innerTube, youtube, videoId)
 
     private companion object {
         const val PAGE_SONGS = 15

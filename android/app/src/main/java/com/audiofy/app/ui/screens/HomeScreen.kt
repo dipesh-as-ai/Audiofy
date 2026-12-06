@@ -56,7 +56,6 @@ import com.audiofy.app.ui.glass.GlassPlayBubble
 import com.audiofy.app.ui.glass.ScreenHeader
 import com.audiofy.app.ui.glass.SectionHeader
 import com.audiofy.app.ui.theme.Aqua
-import java.util.Calendar
 
 @Composable
 fun HomeScreen(
@@ -91,21 +90,13 @@ fun HomeScreen(
     BackHandler(enabled = selectedTrackIds.isNotEmpty()) {
         selectedTrackIds = emptySet()
     }
-    val greeting = remember {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        when {
-            hour < 12 -> "Good morning"
-            hour < 17 -> "Good afternoon"
-            else -> "Good evening"
-        }
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item(key = "home_header") {
-            ScreenHeader(title = greeting) {
+            ScreenHeader(title = "Home") {
                 GlassCircleButton(
                     icon = Icons.Rounded.Download,
                     contentDescription = if (activeDownloads.isNotEmpty()) "Active downloads" else "Downloads",

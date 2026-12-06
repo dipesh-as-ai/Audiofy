@@ -80,6 +80,8 @@ import com.audiofy.app.ui.screens.NowPlayingScreen
 import com.audiofy.app.ui.screens.PlaylistDetailScreen
 import com.audiofy.app.ui.screens.SearchImportScreen
 import com.audiofy.app.ui.screens.SongActions
+import com.audiofy.app.data.recs.RowFeed
+import com.audiofy.app.ui.screens.ExploreRowScreen
 import com.audiofy.app.ui.screens.YourLibraryScreen
 import com.audiofy.app.ui.screens.LibrarySort
 import com.audiofy.app.ui.screens.SettingsScreen
@@ -497,7 +499,11 @@ fun AudiofyRoot(
                                 onOpenOnlineCollection = { item ->
                                     viewModel.openCollectionPreview(item.sourceUrl, isSpotify = item.isSpotifyNative)
                                 },
-                                songActions = songActions
+                                songActions = songActions,
+                                onViewAllRow = { row ->
+                                    viewModel.openExploreRow(row.id)
+                                    navState.navigateInActiveTab(AppDestination.ExploreRow(row.id, row.title))
+                                }
                             )
 
                             BottomTab.SEARCH -> SearchImportScreen(
@@ -664,6 +670,27 @@ fun AudiofyRoot(
                                 onAddSelectedToPlaylist = { tracksForPlaylistDialog = it },
                                 onDeleteTracks = viewModel::deleteTracks,
                                 onShareTrack = viewModel::shareTrack
+                            )
+                        }
+
+                        is AppDestination.ExploreRow -> {
+                            val rowFeed by viewModel.rowFeed.collectAsStateWithLifecycle()
+                            // After the app was restored, reopen the row from the current recommendations
+                            LaunchedEffect(activeDest.rowId) {
+                                if (rowFeed.rowId != activeDest.rowId) viewModel.openExploreRow(activeDest.rowId)
+                            }
+                            ExploreRowScreen(
+                                feed = if (rowFeed.rowId == activeDest.rowId) rowFeed else RowFeed(),
+                                title = activeDest.title,
+                                downloadedTracks = downloadedTracks,
+                                activeSpotifyIds = activeDownloadIds,
+                                onBack = { navState.popCurrentScreen() },
+                                onLoadMore = viewModel::loadMoreRow,
+                                onRefresh = viewModel::refreshRow,
+                                onStreamTrack = viewModel::streamTrack,
+                                onPlayAll = { tracks -> viewModel.playQueue(tracks) },
+                                onDownloadTrack = viewModel::downloadTrack,
+                                songActions = songActions
                             )
                         }
 

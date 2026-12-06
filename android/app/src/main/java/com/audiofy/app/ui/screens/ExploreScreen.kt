@@ -1,5 +1,8 @@
 package com.audiofy.app.ui.screens
 
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import com.audiofy.app.data.recs.RecRow
+import com.audiofy.app.data.recs.RowFeed
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.audiofy.app.ui.components.formatTimeMs
 import com.audiofy.app.ui.components.LikeButton
@@ -140,7 +143,9 @@ fun ExploreScreen(
     onStreamTrack: (TrackEntity) -> Unit = {},
     onDownloadTrack: (TrackEntity) -> Unit = {},
     onOpenOnlineCollection: (OnlineSearchItem) -> Unit = {},
-    songActions: SongActions? = null
+    songActions: SongActions? = null,
+    /** "View all" on a row: endless songs like that row. */
+    onViewAllRow: ((RecRow) -> Unit)? = null
 ) {
     // Fully personalised once there is enough listening; charts only as the cold-start fallback
     val personalised = !recommendations.isColdStart && recommendations.rows.isNotEmpty()
@@ -221,7 +226,8 @@ fun ExploreScreen(
                         onDownloadHighlight = onDownloadExploreHighlight,
                         onPlayTrack = onPlayTrack,
                         onNotInterested = onNotInterested,
-                        songActions = songActions
+                        songActions = songActions,
+                        onViewAll = onViewAllRow?.let { open -> { open(row) } }
                     )
                 }
             }
@@ -443,6 +449,105 @@ fun ExploreScreen(
 }
 
 private const val LOAD_MORE_WITHIN = 6
+
+/**
+ * Explore → "View all": the row's songs, then more and more of the same kind as you scroll.
+ * Tap a song to play it (similar songs follow); Play all plays the list in order.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExploreRowScreen(
+    feed: RowFeed,
+    title: String,
+    downloadedTracks: List<TrackEntity>,
+    activeSpotifyIds: Set<String>,
+    onBack: () -> Unit,
+    onLoadMore: () -> Unit,
+    onRefresh: () -> Unit,
+    onStreamTrack: (TrackEntity) -> Unit,
+    onPlayAll: (List<TrackEntity>) -> Unit,
+    onDownloadTrack: (TrackEntity) -> Unit,
+    songActions: SongActions?
+) {
+    val palette = Aqua
+    val pullState = rememberPullToRefreshState()
+    if (pullState.isRefreshing) {
+        LaunchedEffect(Unit) { onRefresh() }
+    }
+    LaunchedEffect(feed.isRefreshing) {
+        if (feed.isRefreshing) pullState.startRefresh() else pullState.endRefresh()
+    }
+    val listState = rememberLazyListState()
+    val nearEnd by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - LOAD_MORE_WITHIN
+        }
+    }
+    LaunchedEffect(nearEnd, feed.tracks.size, feed.isRefreshing) {
+        if (nearEnd && !feed.isRefreshing) onLoadMore()
+    }
+    val ownedIds = remember(downloadedTracks) { downloadedTracks.mapTo(HashSet()) { it.trackId } }
+
+    Box(Modifier.fillMaxSize().nestedScroll(pullState.nestedScrollConnection)) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item(key = "row_top") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GlassCircleButton(icon = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", onClick = onBack)
+                    Spacer(Modifier.weight(1f))
+                    if (feed.tracks.isNotEmpty()) {
+                        GlassPill(text = "Play all", onClick = { onPlayAll(feed.tracks) }, icon = Icons.Rounded.PlayArrow, selected = true, height = 42.dp)
+                    }
+                }
+                ScreenHeader(
+                    title = feed.title.ifBlank { title },
+                    subtitle = listOfNotNull(feed.category?.label, "More keeps coming as you scroll").joinToString("  •  ")
+                )
+            }
+            itemsIndexed(feed.tracks, key = { _, t -> "row_${t.trackId}" }, contentType = { _, _ -> "row_song" }) { _, track ->
+                val downloadedId = StreamTracks.downloadedIdFor(track.trackId)
+                FeedSongRow(
+                    track = track,
+                    isDownloaded = downloadedId in ownedIds,
+                    isQueued = StreamTracks.requestIdFor(track.trackId) in activeSpotifyIds || downloadedId in activeSpotifyIds,
+                    isLiked = songActions?.isLiked?.invoke(track) == true,
+                    onClick = { onStreamTrack(track) },
+                    onToggleLike = songActions?.let { a -> { a.onToggleLike(track) } },
+                    onAddToPlaylist = songActions?.let { a -> { a.onAddToPlaylist(track) } },
+                    onDownload = { onDownloadTrack(track) }
+                )
+            }
+            item(key = "row_footer") {
+                Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        feed.isLoadingMore || feed.isRefreshing -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(color = palette.accentGlow, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Finding more songs…", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        feed.rowId.isEmpty() -> Text(
+                            "This list isn't available any more. Go back and pick a row in Explore.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        else -> GlassPill(text = "Show more", onClick = onLoadMore, icon = Icons.Rounded.Refresh, height = 40.dp)
+                    }
+                }
+            }
+        }
+        if (pullState.progress > 0f || pullState.isRefreshing) {
+            PullToRefreshContainer(
+                state = pullState,
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+                containerColor = palette.surfaceElevated,
+                contentColor = palette.accentGlow
+            )
+        }
+    }
+}
 
 /** A song in the endless feed: tap to stream; heart, add to playlist and download are optional. */
 @Composable
@@ -873,7 +978,8 @@ private fun ExploreHighlightCarousel(
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
     onNotInterested: ((ExploreTrackHighlight) -> Unit)? = null,
     icon: ImageVector = Icons.Rounded.Waves,
-    songActions: SongActions? = null
+    songActions: SongActions? = null,
+    onViewAll: (() -> Unit)? = null
 ) {
     var menuForId by remember { mutableStateOf<String?>(null) }
     val palette = Aqua
@@ -883,7 +989,10 @@ private fun ExploreHighlightCarousel(
     val cardShape = if (framed) RoundedCornerShape(22.dp) else RoundedCornerShape(18.dp, 18.dp, 6.dp, 6.dp)
     Column {
         Box {
-            SectionHeader(title = title, icon = icon, subtitle = subtitle)
+            SectionHeader(
+                title = title, icon = icon, subtitle = subtitle,
+                actionLabel = if (onViewAll != null) "View all" else null, onAction = onViewAll
+            )
             if (isLoading) {
                 CircularProgressIndicator(
                     color = palette.accentGlow,

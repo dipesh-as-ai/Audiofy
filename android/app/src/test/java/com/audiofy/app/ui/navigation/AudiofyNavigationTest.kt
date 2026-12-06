@@ -41,6 +41,12 @@ class AudiofyNavigationTest {
     }
 
     @Test
+    fun `explore view-all pages survive save and restore`() {
+        val dest = AppDestination.ExploreRow("cat_HINDI", "Hindi for you | & more")
+        assertEquals(dest, AppDestination.fromToken(dest.toToken()))
+    }
+
+    @Test
     fun `route argument encoding and decoding preserves special characters`() {
         val raw = "Rock & Roll / Hits (2026)"
         val encoded = NavRoutes.playlist(raw)

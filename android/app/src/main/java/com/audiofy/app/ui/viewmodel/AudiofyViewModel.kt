@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.audiofy.app.data.recs.RecommendationRepository
 import com.audiofy.app.data.recs.ExploreFeedRepository
 import com.audiofy.app.data.recs.ExploreFeed
+import com.audiofy.app.data.recs.RowFeed
+import com.audiofy.app.data.recs.RowFeedRepository
 import com.audiofy.app.data.recs.RecommendationsState
 import com.audiofy.app.data.search.SearchDiscovery
 import com.audiofy.app.data.search.SearchDiscoveryRepository
@@ -159,7 +161,8 @@ class AudiofyViewModel @Inject constructor(
     private val updateInstaller: UpdateInstaller,
     private val songFinder: SongFinder,
     private val searchDiscoveryRepository: SearchDiscoveryRepository,
-    private val exploreFeedRepository: ExploreFeedRepository
+    private val exploreFeedRepository: ExploreFeedRepository,
+    private val rowFeedRepository: RowFeedRepository
 ) : ViewModel() {
 
     // ---- Song finder (identify the exact song used in a reel / Short / saved video) ----
@@ -962,6 +965,17 @@ class AudiofyViewModel @Inject constructor(
 
     /** Explore's endless part: related songs and playlists, loaded page by page. */
     val exploreFeed: StateFlow<ExploreFeed> = exploreFeedRepository.state
+
+    /** Explore → "View all": the row's songs, then endless more of the same kind. */
+    val rowFeed: StateFlow<RowFeed> = rowFeedRepository.state
+
+    /** Opens a row's "View all" list (by id, so it also works after the app was restored). */
+    fun openExploreRow(rowId: String) {
+        recommendationRepository.state.value.rows.firstOrNull { it.id == rowId }?.let(rowFeedRepository::open)
+    }
+
+    fun loadMoreRow() = rowFeedRepository.loadMore()
+    fun refreshRow() = rowFeedRepository.refresh()
 
     /** Explore scrolled near the end (or opened with an empty feed). */
     fun loadMoreExplore() = exploreFeedRepository.loadMore()

@@ -1,5 +1,6 @@
 package com.audiofy.app.ui.screens
 
+import com.audiofy.app.data.recs.RowFeed
 import com.audiofy.app.data.model.OnlineSearchItem
 import com.audiofy.app.data.model.SpotifyEntityType
 import com.audiofy.app.data.stream.StreamTracks
@@ -127,6 +128,24 @@ class GlassScreenshotTest {
     @Test fun exploreLight() = shot("explore_light", AudiofyPalettes.GlassPaper, 1) { Explore() }
     @Test fun exploreDark() = shot("explore_dark", AudiofyPalettes.GlassMidnight, 1) { Explore() }
 
+    @Test fun homeSolidForest() = shot("home_solid_forest", AudiofyPalettes.SolidForest, 0) { Home() }
+    @Test fun exploreSolidForest() = shot("explore_solid_forest", AudiofyPalettes.SolidForest, 1) { Explore(feedFirst = true) }
+    @Test fun homeSolidMidnight() = shot("home_solid_midnight", AudiofyPalettes.SolidMidnight, 0) { Home() }
+    @Test fun exploreSolidMidnight() = shot("explore_solid_midnight", AudiofyPalettes.SolidMidnight, 1) { Explore(feedFirst = true) }
+    @Test fun settingsSolid() = shot("settings_solid", AudiofyPalettes.SolidForest, 0) { Settings("solid_forest") }
+    @Test fun viewAllDark() = shot("view_all_dark", AudiofyPalettes.GlassMidnight, 1) {
+        ExploreRowScreen(
+            feed = RowFeed(
+                rowId = "cat_HINDI", title = "Hindi for you", category = com.audiofy.app.data.recs.SongCategory.HINDI,
+                tracks = (1..12).map { StreamTracks.fromVideo("vid0000000${it % 10}".take(10) + it, "Hindi Song $it", "Singer $it", "", 200_000) },
+                isLoadingMore = true
+            ),
+            title = "Hindi for you", downloadedTracks = emptyList(), activeSpotifyIds = emptySet(),
+            onBack = {}, onLoadMore = {}, onRefresh = {}, onStreamTrack = {}, onPlayAll = {}, onDownloadTrack = {},
+            songActions = songActions
+        )
+    }
+
     @Test fun exploreFeedDark() = shot("explore_feed_dark", AudiofyPalettes.GlassMidnight, 1) { Explore(feedFirst = true) }
     @Test fun exploreFeedPaper() = shot("explore_feed_paper", AudiofyPalettes.GlassPaper, 1) { Explore(feedFirst = true) }
 
@@ -174,7 +193,8 @@ class GlassScreenshotTest {
             ).let { if (feedFirst) it.copy(rows = it.rows.take(1)) else it },
             heavyRotation = if (feedFirst) emptyList() else Sample.downloads,
             feed = sampleFeed(),
-            songActions = songActions
+            songActions = songActions,
+            onViewAllRow = {}
         )
     }
 

@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -230,7 +231,7 @@ fun WaveUnderline(modifier: Modifier = Modifier, width: Dp = 120.dp) {
             .width(width)
             .height(14.dp)
             .drawWithCache {
-                val brush = Brush.horizontalGradient(
+                val brush: Brush = if (palette.solid) SolidColor(color) else Brush.horizontalGradient(
                     0f to color, 0.55f to color.copy(alpha = 0.75f), 1f to color.copy(alpha = 0f)
                 )
                 val path = Path()
@@ -591,7 +592,7 @@ fun ArtTile(
 private fun ArtOrPlaceholder(uri: String?, contentDescription: String?, modifier: Modifier) {
     val palette = Aqua
     Box(
-        modifier.background(Brush.linearGradient(listOf(palette.accentDeep, palette.surfaceElevated))),
+        modifier.background(if (palette.solid) SolidColor(palette.accentDeep) else Brush.linearGradient(listOf(palette.accentDeep, palette.surfaceElevated))),
         contentAlignment = Alignment.Center
     ) {
         Icon(Icons.Rounded.MusicNote, null, tint = palette.accentSoft.copy(alpha = 0.6f), modifier = Modifier.size(36.dp))
@@ -624,7 +625,7 @@ fun BubbleAvatar(
                 .size(size)
                 .glass(CircleShape, water = 0.26f, overlay = true, seed = name.hashCode(), pressable = true)
                 .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(palette.accentDeep, palette.surfaceElevated))),
+                .background(if (palette.solid) SolidColor(palette.accentDeep) else Brush.linearGradient(listOf(palette.accentDeep, palette.surfaceElevated))),
             contentAlignment = Alignment.Center
         ) {
             Text(

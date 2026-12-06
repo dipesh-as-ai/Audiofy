@@ -64,7 +64,9 @@ data class AudiofyPalette(
      */
     val liquid: Boolean = true,
     /** Calm glass backdrop: soft colour orbs (alpha included) placed by AquaBackground. */
-    val orbs: List<Color> = emptyList()
+    val orbs: List<Color> = emptyList(),
+    /** Flat colours only: no gradients, sheen or glow anywhere (Forest Solid, Midnight Solid). */
+    val solid: Boolean = false
 )
 
 object AudiofyPalettes {
@@ -153,9 +155,54 @@ object AudiofyPalettes {
         orbs = listOf(Color(0xE6BBF7D0), Color(0xB3A7F3D0), Color(0x6686EFAC))
     )
 
+    // ---- Solid: Forest and Midnight with their two colours swapped, flat fills, no gradients ----
+
+    private fun solid(
+        id: String, name: String, light: Boolean,
+        bg: Color, surface: Color, surfaceElevated: Color, card: Color, border: Color, rim: Color,
+        accent: Color, accentSoft: Color, accentDeep: Color, badgeText: Color, onAccent: Color,
+        textPrimary: Color, textSecondary: Color, textMuted: Color, error: Color,
+        pill: Color, onPill: Color, tagBg: Color, divider: Color
+    ) = AudiofyPalette(
+        id = id, displayName = name, isLight = light, backgroundRes = 0,
+        bg = bg, surface = surface, surfaceElevated = surfaceElevated, border = border,
+        accent = accent, accentGlow = accent, accentSoft = accentSoft, accentDeep = accentDeep,
+        headerGlow = bg, gradientMid = bg, badgeText = badgeText, onAccent = onAccent,
+        textPrimary = textPrimary, textSecondary = textSecondary, textMuted = textMuted, error = error,
+        glassTop = card, glassBottom = card, rimTop = rim, rimBottom = rim,
+        highlight = Color.Transparent, glow = Color.Transparent,
+        waterTop = Color.Transparent, waterBottom = Color.Transparent, waterCrest = Color.Transparent,
+        bubble = Color.Transparent,
+        pillTop = pill, pillBottom = pill, onPill = onPill,
+        divider = divider, tagBg = tagBg, onTag = Color(0xFFFFFFFF),
+        liquid = false, orbs = emptyList(), solid = true
+    )
+
+    /** Dark green first, black second: green background, black cards and buttons. */
+    val SolidForest = solid(
+        "solid_forest", "Forest", light = false,
+        bg = Color(0xFF0B3D22), surface = Color(0xFF050806), surfaceElevated = Color(0xFF0A120D),
+        card = Color(0xFF050806), border = Color(0xFF1F5A38), rim = Color(0xFF1F5A38),
+        accent = Color(0xFF4ADE80), accentSoft = Color(0xFF86EFAC), accentDeep = Color(0xFF0B3D22),
+        badgeText = Color(0xFFDCFCE7), onAccent = Color(0xFF03140A),
+        textPrimary = Color(0xFFFAFAFA), textSecondary = Color(0xFFCFE3D6), textMuted = Color(0xFFA9C7B4), error = Color(0xFFFCA5A5),
+        pill = Color(0xFF000000), onPill = Color(0xFF4ADE80), tagBg = Color(0xE6000000), divider = Color(0x29FFFFFF)
+    )
+
+    /** White first, jet black second: white background, solid black buttons, black outlines. */
+    val SolidMidnight = solid(
+        "solid_midnight", "Midnight", light = true,
+        bg = Color(0xFFFFFFFF), surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFF2F2F2),
+        card = Color(0xFFFFFFFF), border = Color(0xFF000000), rim = Color(0xFF000000),
+        accent = Color(0xFF000000), accentSoft = Color(0xFF262626), accentDeep = Color(0xFFEDEDED),
+        badgeText = Color(0xFF000000), onAccent = Color(0xFFFFFFFF),
+        textPrimary = Color(0xFF000000), textSecondary = Color(0xFF333333), textMuted = Color(0xFF555555), error = Color(0xFFB91C1C),
+        pill = Color(0xFF000000), onPill = Color(0xFFFFFFFF), tagBg = Color(0xE6000000), divider = Color(0x24000000)
+    )
+
     val calmThemes: List<AudiofyPalette> get() = all
 
-    val all: List<AudiofyPalette> = listOf(GlassPurple, GlassMidnight, GlassPaper, GlassForest, GlassMint)
+    val all: List<AudiofyPalette> = listOf(GlassPurple, GlassMidnight, GlassPaper, GlassForest, GlassMint, SolidForest, SolidMidnight)
 
     /** New installs. */
     val Default: AudiofyPalette get() = GlassPurple

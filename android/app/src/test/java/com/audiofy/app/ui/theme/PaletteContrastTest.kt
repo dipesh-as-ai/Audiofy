@@ -64,16 +64,33 @@ class PaletteContrastTest {
     }
 
     @Test
-    fun `only the five calm glass themes, none with water`() {
+    fun `five calm glass themes and two solid ones, none with water`() {
         assertEquals(
-            listOf("glass_purple", "glass_midnight", "glass_paper", "glass_forest", "glass_mint"),
+            listOf("glass_purple", "glass_midnight", "glass_paper", "glass_forest", "glass_mint", "solid_forest", "solid_midnight"),
             AudiofyPalettes.all.map { it.id }
         )
         AudiofyPalettes.all.forEach { p ->
             assertEquals(p, AudiofyPalettes.byId(p.id))
             assertFalse(p.liquid)
-            assertEquals(3, p.orbs.size)
+            assertEquals(if (p.solid) 0 else 3, p.orbs.size)
         }
+    }
+
+    @Test
+    fun `solid themes use flat colours only`() {
+        listOf(AudiofyPalettes.SolidForest, AudiofyPalettes.SolidMidnight).forEach { p ->
+            assertTrue(p.solid)
+            assertEquals(p.glassTop, p.glassBottom)
+            assertEquals(p.pillTop, p.pillBottom)
+            assertEquals(p.rimTop, p.rimBottom)
+            assertEquals(p.bg, p.headerGlow)
+            assertEquals(p.bg, p.gradientMid)
+            assertEquals(p.accent, p.accentGlow)
+        }
+        // Forest Solid: green first, black second. Midnight Solid: white first, black second.
+        assertFalse(AudiofyPalettes.SolidForest.isLight)
+        assertTrue(AudiofyPalettes.SolidMidnight.isLight)
+        assertEquals(androidx.compose.ui.graphics.Color.Black, AudiofyPalettes.SolidMidnight.pillTop)
     }
 
     @Test

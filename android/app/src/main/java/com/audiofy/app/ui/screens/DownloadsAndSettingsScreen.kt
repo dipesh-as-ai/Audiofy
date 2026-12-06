@@ -299,24 +299,31 @@ fun SettingsScreen(
                 Spacer(Modifier.height(14.dp))
                 // Older stored ids (1.x looks, 2.0 Aqua) resolve to their calm glass theme
                 val activeThemeId = AudiofyPalettes.byId(selectedThemeId).id
-                Text("Frosted glass, calm and still", style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(10.dp))
-                AudiofyPalettes.calmThemes.chunked(3).forEachIndexed { row, themes ->
-                    if (row > 0) Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        themes.forEach { palette ->
-                            ThemePreview(
-                                palette = palette,
-                                selected = palette.id == activeThemeId,
-                                onClick = { onThemeChange(palette.id) },
-                                modifier = Modifier.weight(1f),
-                                compact = true
-                            )
+                val groups = listOf(
+                    "Frosted glass, calm and still" to AudiofyPalettes.all.filterNot { it.solid },
+                    "Solid colours, no gradients" to AudiofyPalettes.all.filter { it.solid }
+                )
+                groups.forEachIndexed { g, (label, group) ->
+                    if (g > 0) Spacer(Modifier.height(16.dp))
+                    Text(label, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(10.dp))
+                    group.chunked(3).forEachIndexed { row, themes ->
+                        if (row > 0) Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            themes.forEach { palette ->
+                                ThemePreview(
+                                    palette = palette,
+                                    selected = palette.id == activeThemeId,
+                                    onClick = { onThemeChange(palette.id) },
+                                    modifier = Modifier.weight(1f),
+                                    compact = true
+                                )
+                            }
+                            repeat(3 - themes.size) { Spacer(Modifier.weight(1f)) }
                         }
-                        repeat(3 - themes.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
