@@ -79,6 +79,7 @@ import com.audiofy.app.ui.screens.HomeScreen
 import com.audiofy.app.ui.screens.NowPlayingScreen
 import com.audiofy.app.ui.screens.PlaylistDetailScreen
 import com.audiofy.app.ui.screens.SearchImportScreen
+import com.audiofy.app.ui.screens.SongActions
 import com.audiofy.app.ui.screens.YourLibraryScreen
 import com.audiofy.app.ui.screens.LibrarySort
 import com.audiofy.app.ui.screens.SettingsScreen
@@ -324,8 +325,9 @@ fun AudiofyRoot(
     val exploreState by viewModel.exploreState.collectAsStateWithLifecycle()
     val recommendations by viewModel.recommendations.collectAsStateWithLifecycle()
     val searchDiscovery by viewModel.searchDiscovery.collectAsStateWithLifecycle()
+    val likedSongs by viewModel.likedSongs.collectAsStateWithLifecycle()
+    val exploreFeed by viewModel.exploreFeed.collectAsStateWithLifecycle()
     val reduceEffectsSetting by viewModel.reduceEffects.collectAsStateWithLifecycle()
-    val mostPlayed by viewModel.mostPlayed.collectAsStateWithLifecycle()
     val onlineSearchState by viewModel.onlineSearchState.collectAsStateWithLifecycle()
     val searchEngineMode by viewModel.searchEngineMode.collectAsStateWithLifecycle()
     val youtubeSearchState by viewModel.youtubeSearchState.collectAsStateWithLifecycle()
@@ -350,6 +352,14 @@ fun AudiofyRoot(
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     // Songs waiting for "Add to playlist" (one from a ⋮ menu, or many from multi-select)
     var tracksForPlaylistDialog by remember { mutableStateOf<List<TrackEntity>>(emptyList()) }
+    // Heart / add-to-playlist on any song in Search and Explore (streamed or downloaded)
+    val songActions = remember(likedSongs) {
+        SongActions(
+            isLiked = { likedSongs.contains(it) },
+            onToggleLike = viewModel::toggleLiked,
+            onAddToPlaylist = { tracksForPlaylistDialog = listOf(it) }
+        )
+    }
 
     // System Back Priority:
     // 1. Tab back stack / tab history (lowest priority among our BackHandlers)
@@ -407,7 +417,9 @@ fun AudiofyRoot(
                             onExpand = { nowPlayingExpanded = true },
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onDownloadPreview = viewModel::downloadCurrentPreview,
-                            onAddToPlaylist = { tracksForPlaylistDialog = listOf(currentTrack) }
+                            onAddToPlaylist = { tracksForPlaylistDialog = listOf(currentTrack) },
+                            isLiked = likedSongs.contains(currentTrack),
+                            onToggleLike = { viewModel.toggleLiked(currentTrack) }
                         )
                     }
 
@@ -476,8 +488,16 @@ fun AudiofyRoot(
                                 onDownloadExploreHighlight = viewModel::downloadExploreHighlight,
                                 onPlayTrack = viewModel::playTrack,
                                 recommendations = recommendations,
-                                heavyRotation = mostPlayed,
-                                onNotInterested = viewModel::notInterestedInRecommendation
+                                onNotInterested = viewModel::notInterestedInRecommendation,
+                                feed = exploreFeed,
+                                onLoadMore = viewModel::loadMoreExplore,
+                                onRefresh = viewModel::refreshExplore,
+                                onStreamTrack = viewModel::streamTrack,
+                                onDownloadTrack = viewModel::downloadTrack,
+                                onOpenOnlineCollection = { item ->
+                                    viewModel.openCollectionPreview(item.sourceUrl, isSpotify = item.isSpotifyNative)
+                                },
+                                songActions = songActions
                             )
 
                             BottomTab.SEARCH -> SearchImportScreen(
@@ -546,6 +566,7 @@ fun AudiofyRoot(
                                 onSuggestionClick = viewModel::searchSuggestion,
                                 discovery = searchDiscovery,
                                 onSearchShown = viewModel::onSearchShown,
+                                songActions = songActions,
                                 finderInput = finderInput,
                                 finderState = finderState,
                                 onFinderInputChange = viewModel::updateFinderInput,
@@ -610,7 +631,8 @@ fun AudiofyRoot(
                                 },
                                 onReorder = { ids -> viewModel.reorderPlaylist(activeDest.playlistId, ids) },
                                 onSharePlaylist = { viewModel.sharePlaylist(activeDest.playlistId) },
-                                onShareTrack = viewModel::shareTrack
+                                onShareTrack = viewModel::shareTrack,
+                                onDownloadTrack = viewModel::downloadTrack
                             )
                         }
 
@@ -707,7 +729,9 @@ fun AudiofyRoot(
                 onSetSleepTimer = viewModel::setSleepTimer,
                 onEqualizerEnabled = viewModel::setEqualizerEnabled,
                 onEqualizerBandChange = viewModel::setEqualizerBand,
-                onEqualizerPreset = viewModel::useEqualizerPreset
+                onEqualizerPreset = viewModel::useEqualizerPreset,
+                isLiked = likedSongs.contains(playbackState.currentTrack),
+                onToggleLike = { playbackState.currentTrack?.let(viewModel::toggleLiked) }
             )
         }
 
@@ -741,7 +765,9 @@ fun AudiofyRoot(
                 )
             )
         },
-        onDownloadSingleTrack = { track, _ -> viewModel.downloadPreviewSingleTrack(track) }
+        onDownloadSingleTrack = { track, _ -> viewModel.downloadPreviewSingleTrack(track) },
+        onPlayAll = viewModel::streamCollection,
+        onAddTrackToPlaylist = { track, meta -> tracksForPlaylistDialog = listOf(viewModel.streamTrackOf(track, meta)) }
     )
 
     YouTubeExtractorBottomSheet(
@@ -813,7 +839,7 @@ fun AudiofyRoot(
         CreatePlaylistDialog(
             onDismiss = { showCreatePlaylistDialog = false },
             onCreate = { name, desc ->
-                viewModel.createPlaylist(name, desc, tracksForPlaylistDialog.map { it.trackId })
+                viewModel.createPlaylist(name, desc, initialTracks = tracksForPlaylistDialog)
                 tracksForPlaylistDialog = emptyList()
                 showCreatePlaylistDialog = false
             }
@@ -827,7 +853,7 @@ fun AudiofyRoot(
             playlists = allPlaylists,
             onDismiss = { tracksForPlaylistDialog = emptyList() },
             onSelectPlaylist = { plId ->
-                viewModel.addTracksToPlaylist(plId, pendingTracks.map { it.trackId })
+                viewModel.addTrackEntitiesToPlaylist(plId, pendingTracks)
                 tracksForPlaylistDialog = emptyList()
             },
             onCreateNew = { showCreatePlaylistDialog = true }

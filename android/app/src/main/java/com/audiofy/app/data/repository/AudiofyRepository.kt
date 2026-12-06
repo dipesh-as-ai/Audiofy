@@ -13,7 +13,11 @@ import com.audiofy.app.data.model.AlbumSummary
 import com.audiofy.app.data.model.ArtistSummary
 import com.audiofy.app.data.model.FolderSummary
 import com.audiofy.app.data.model.PlaylistSource
+import com.audiofy.app.data.model.TrackSource
+import com.audiofy.app.data.recs.RecKeys
+import com.audiofy.app.data.stream.StreamTracks
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 import javax.inject.Inject
@@ -121,6 +125,64 @@ class AudiofyRepository @Inject constructor(
         ensurePlaylistCover(playlistId, listOf(trackId))
     }
 
+    /**
+     * Adds songs to a playlist; streamed songs (not downloaded) are saved as stream tracks first,
+     * so a playlist can hold both.
+     */
+    suspend fun addTrackEntitiesToPlaylist(playlistId: String, tracks: List<TrackEntity>) {
+        if (tracks.isEmpty()) return
+        saveStreams(tracks)
+        addTracksToPlaylist(playlistId, tracks.map { it.trackId })
+    }
+
+    private suspend fun saveStreams(tracks: List<TrackEntity>) {
+        val streams = tracks.filter { StreamTracks.isStream(it) }.map { StreamTracks.upgradeLegacy(it) }
+        if (streams.isNotEmpty()) trackDao.upsertTracks(streams)
+    }
+
+    // ---- Liked Songs (the heart) ----
+    val likedTracks: Flow<List<TrackEntity>> = playlistDao.observeTracksInPlaylistsNamed(LIKED_SONGS)
+
+    suspend fun likedSongsPlaylistId(): String =
+        playlistDao.findPlaylistByName(LIKED_SONGS)?.playlistId ?: createPlaylist(LIKED_SONGS)
+
+    /** Adds the song to Liked Songs, or removes it (and any copy of the same song) if it's there. */
+    suspend fun toggleLiked(track: TrackEntity): Boolean {
+        val playlistId = likedSongsPlaylistId()
+        val liked = likedTracks.first()
+        val matches = liked.filter { LikedMatch.sameSong(it, track) }.map { it.trackId }
+        return if (matches.isNotEmpty()) {
+            playlistDao.removeTracksFromPlaylist(playlistId, matches)
+            pruneOrphanStreams()
+            false
+        } else {
+            val toSave = if (StreamTracks.isStream(track)) StreamTracks.upgradeLegacy(track) else track
+            addTrackEntitiesToPlaylist(playlistId, listOf(toSave))
+            true
+        }
+    }
+
+    /** Stream tracks that are in no playlist any more are forgotten. */
+    suspend fun pruneOrphanStreams() {
+        val ids = trackDao.orphanStreamIds()
+        if (ids.isNotEmpty()) trackDao.deleteTracksByIds(ids)
+    }
+
+    /**
+     * After a streamed song is downloaded, its playlist entries switch to the downloaded file
+     * (same position) and the stream track is removed.
+     */
+    suspend fun reconcileDownloadedStreams() {
+        for (stream in trackDao.getStreamTracks()) {
+            val downloaded = trackDao.getTrackById(StreamTracks.downloadedIdFor(stream.trackId))
+                ?.takeIf { it.source != TrackSource.STREAM }
+                ?: trackDao.findByArtistAndTitle(stream.artist, stream.title)
+                ?: continue
+            playlistDao.replaceTrackEverywhere(stream.trackId, downloaded.trackId)
+            trackDao.deleteTrackById(stream.trackId)
+        }
+    }
+
     suspend fun addTracksToPlaylist(playlistId: String, trackIds: List<String>) {
         if (trackIds.isEmpty()) return
         playlistDao.addTracksToPlaylist(playlistId, trackIds)
@@ -144,11 +206,13 @@ class AudiofyRepository @Inject constructor(
 
     suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
         playlistDao.removeTrackFromPlaylist(playlistId, trackId)
+        pruneOrphanStreams()
     }
 
     suspend fun removeTracksFromPlaylist(playlistId: String, trackIds: List<String>) {
         if (trackIds.isEmpty()) return
         playlistDao.removeTracksFromPlaylist(playlistId, trackIds)
+        pruneOrphanStreams()
     }
 
     suspend fun deleteTracksByIds(trackIds: List<String>) {
@@ -158,6 +222,7 @@ class AudiofyRepository @Inject constructor(
 
     suspend fun deletePlaylist(playlistId: String) {
         playlistDao.deletePlaylist(playlistId)
+        pruneOrphanStreams()
     }
 
     suspend fun clearCompletedDownloads() {
@@ -165,4 +230,14 @@ class AudiofyRepository @Inject constructor(
     }
 }
 
+private const val LIKED_SONGS = "Liked Songs"
 private const val LISTEN_HISTORY_MS = 180L * 24 * 60 * 60 * 1000
+
+/** Two tracks are the same song if they share an id (ignoring stream/download prefixes) or title + artist. */
+object LikedMatch {
+    fun sameSong(a: TrackEntity, b: TrackEntity): Boolean {
+        if (StreamTracks.downloadedIdFor(a.trackId).removePrefix("preview_") ==
+            StreamTracks.downloadedIdFor(b.trackId).removePrefix("preview_")) return true
+        return RecKeys.songKey(a.title, a.artist) == RecKeys.songKey(b.title, b.artist)
+    }
+}

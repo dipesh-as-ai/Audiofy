@@ -16,6 +16,7 @@ import com.audiofy.app.data.local.TrackEntity
 import com.audiofy.app.data.model.PreviewTrackRequest
 import com.audiofy.app.data.model.TrackSource
 import com.audiofy.app.data.repository.AudiofyRepository
+import com.audiofy.app.data.stream.StreamTracks
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,12 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * PLAYLIST: the queue is a playlist / All songs and plays in order.
+ * RADIO: one song was played on its own; similar songs keep being added after it ([RadioQueue]).
+ */
+enum class QueueMode { PLAYLIST, RADIO }
+
 @Immutable
 data class PlaybackUiState(
     val currentTrack: TrackEntity? = null,
@@ -46,16 +53,26 @@ data class PlaybackUiState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val sleepTimerRemainingMs: Long? = null,
-    val isPreviewMode: Boolean = false,
+    /** A streamed song is still loading (finding its audio / buffering). */
     val isResolvingPreview: Boolean = false,
-    val previewRequest: PreviewTrackRequest? = null
-)
+    val queueMode: QueueMode = QueueMode.PLAYLIST,
+    /** Changes every time a new queue starts, so late radio results never land in a newer queue. */
+    val queueSession: Long = 0L
+) {
+    /** The current song plays from the internet (not downloaded). */
+    val isPreviewMode: Boolean get() = StreamTracks.isStream(currentTrack)
+
+    /** Download / share details of the current streamed song. */
+    val previewRequest: PreviewTrackRequest?
+        get() = currentTrack?.takeIf { StreamTracks.isStream(it) }?.let { StreamTracks.toPreviewRequest(it) }
+}
 
 @Singleton
 class PlaybackController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: AudiofyRepository,
-    val equalizerManager: EqualizerManager
+    val equalizerManager: EqualizerManager,
+    private val streamResolver: StreamResolver
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -67,12 +84,16 @@ class PlaybackController @Inject constructor(
     /** Measures real listening time per song for the recommendation profile. */
     private val listenTracker = ListenTracker()
     private var lastSnapshotPersistMs: Long = 0L
-    private var pendingPlayRequest: Triple<List<TrackEntity>, Int, Boolean>? = null
+    private class PendingPlay(val tracks: List<TrackEntity>, val index: Int, val shuffle: Boolean, val mode: QueueMode)
+    private var pendingPlayRequest: PendingPlay? = null
+    /** Streams that already got their one automatic retry after an error. */
+    private val retriedStreams = HashSet<String>()
     // Declared before init{} so its initializer can't reset the flag after connectToService() sets it
     private var isConnecting = false
 
-    private val _previewReplayRequests = MutableSharedFlow<PreviewTrackRequest>(extraBufferCapacity = 1)
-    val previewReplayRequests: SharedFlow<PreviewTrackRequest> = _previewReplayRequests.asSharedFlow()
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** Short notices for the user (a stream that couldn't play, …). */
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
@@ -130,9 +151,9 @@ class PlaybackController @Inject constructor(
                         prepareRestoredQueuePaused(mc)
                     }
 
-                    pendingPlayRequest?.let { (tracks, idx, shuffle) ->
+                    pendingPlayRequest?.let { p ->
                         pendingPlayRequest = null
-                        playQueue(tracks, idx, shuffle)
+                        startQueue(p.tracks, p.index, p.shuffle, p.mode)
                     }
                 }
             },
@@ -143,7 +164,7 @@ class PlaybackController @Inject constructor(
     private fun prepareRestoredQueuePaused(mc: MediaController) {
         val state = _uiState.value
         val queue = state.queue
-        if (queue.isEmpty() || state.isPreviewMode) return
+        if (queue.isEmpty()) return
         val clampedIndex = state.currentIndex.coerceIn(0, queue.lastIndex)
         val resumePos = _positionMs.value.coerceAtLeast(0L)
         mc.shuffleModeEnabled = state.shuffleEnabled
@@ -191,7 +212,9 @@ class PlaybackController @Inject constructor(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                retriedStreams.clear()
                 syncCurrentIndexFromPlayer(mc)
+                markLoading(mc.playbackState)
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -206,21 +229,36 @@ class PlaybackController @Inject constructor(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) finishListen()
+                markLoading(playbackState)
                 val trackDur = _uiState.value.currentTrack?.durationMs ?: 0L
                 val playerDur = mc.duration.takeIf { it > 0L } ?: trackDur
                 _durationMs.value = playerDur.coerceAtLeast(0L)
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                val state = _uiState.value
-                _uiState.update { it.copy(isPlaying = false) }
-                val previewReq = state.previewRequest
-                if (state.isPreviewMode && previewReq != null) {
-                    mc.clearMediaItems()
-                    _previewReplayRequests.tryEmit(previewReq)
+                val track = _uiState.value.currentTrack
+                _uiState.update { it.copy(isPlaying = false, isResolvingPreview = false) }
+                if (track == null || !StreamTracks.isStream(track)) return
+                // Streams: the link may have expired. Fetch a fresh one once, then move on.
+                streamResolver.invalidate(track.contentUri)
+                if (retriedStreams.add(track.trackId)) {
+                    mc.prepare()
+                    mc.play()
+                } else if (mc.hasNextMediaItem()) {
+                    _messages.tryEmit("Couldn't stream \"${track.title}\", playing the next song")
+                    mc.seekToNextMediaItem()
+                    mc.prepare()
+                    mc.play()
+                } else {
+                    _messages.tryEmit("Couldn't stream \"${track.title}\". Check your connection.")
                 }
             }
         })
+    }
+
+    private fun markLoading(playbackState: Int) {
+        val loading = playbackState == Player.STATE_BUFFERING && StreamTracks.isStream(_uiState.value.currentTrack)
+        if (loading != _uiState.value.isResolvingPreview) _uiState.update { it.copy(isResolvingPreview = loading) }
     }
 
     private fun startPositionTicker() {
@@ -262,10 +300,9 @@ class PlaybackController @Inject constructor(
         }
         persistPlaybackSnapshot()
         if (track != null && (mc.playWhenReady || mc.isPlaying) && track.trackId != listenTracker.currentTrackId) {
-            val state = _uiState.value
-            beginListen(track, isPreview = state.isPreviewMode, sourceUrl = state.previewRequest?.sourceUrl)
+            beginListen(track, isPreview = StreamTracks.isStream(track), sourceUrl = track.sourceUrl)
         }
-        if (track != null && !_uiState.value.isPreviewMode && (mc.playWhenReady || mc.isPlaying) && track.trackId != lastRecordedTrackId) {
+        if (track != null && !StreamTracks.isStream(track) && (mc.playWhenReady || mc.isPlaying) && track.trackId != lastRecordedTrackId) {
             lastRecordedTrackId = track.trackId
             scope.launch(Dispatchers.IO) {
                 repository.recordTrackPlayed(track.trackId)
@@ -302,110 +339,44 @@ class PlaybackController @Inject constructor(
         }
     }
 
-    fun setResolvingPreview(request: PreviewTrackRequest) {
-        val previewTrack = TrackEntity(
-            trackId = "preview_${request.id}",
-            spotifyTrackId = request.id,
-            title = request.title,
-            artist = request.artist,
-            album = request.album,
-            durationMs = request.durationMs,
-            filePath = request.sourceUrl,
-            contentUri = request.sourceUrl,
-            artworkUri = request.coverUrl.ifBlank { null },
-            source = TrackSource.SPOTIFY_IMPORT
-        )
-        _positionMs.value = 0L
-        _durationMs.value = request.durationMs
-        _uiState.update {
-            it.copy(
-                currentTrack = previewTrack,
-                queue = listOf(previewTrack),
-                currentIndex = 0,
-                isPreviewMode = true,
-                isResolvingPreview = true,
-                previewRequest = request
-            )
-        }
-    }
-
-    fun clearPreviewLoading() {
-        _uiState.update { it.copy(isResolvingPreview = false) }
-    }
-
-    fun playOnlinePreview(request: PreviewTrackRequest, streamUrl: String) {
-        ensureForegroundMediaServiceStarted()
-        val mc = liveController() ?: return
-
-        val previewTrack = TrackEntity(
-            trackId = "preview_${request.id}",
-            spotifyTrackId = request.id,
-            title = request.title,
-            artist = request.artist,
-            album = request.album.ifBlank { "Online Preview" },
-            durationMs = request.durationMs,
-            filePath = streamUrl,
-            contentUri = streamUrl,
-            artworkUri = request.coverUrl.ifBlank { null },
-            source = TrackSource.SPOTIFY_IMPORT
-        )
-
-        val metadata = MediaMetadata.Builder()
-            .setTitle("${request.title} (Preview)")
-            .setArtist(request.artist)
-            .setAlbumTitle(previewTrack.album)
-            .apply {
-                if (request.coverUrl.isNotBlank()) {
-                    runCatching { setArtworkUri(Uri.parse(request.coverUrl)) }
-                }
-            }
-            .build()
-
-        val mediaItem = MediaItem.Builder()
-            .setMediaId(previewTrack.trackId)
-            .setUri(Uri.parse(streamUrl))
-            .setMediaMetadata(metadata)
-            .build()
-
-        _positionMs.value = 0L
-        _durationMs.value = request.durationMs
-        _uiState.update {
-            it.copy(
-                queue = listOf(previewTrack),
-                currentIndex = 0,
-                currentTrack = previewTrack,
-                shuffleEnabled = false,
-                repeatMode = Player.REPEAT_MODE_OFF,
-                isPreviewMode = true,
-                isResolvingPreview = false,
-                previewRequest = request
-            )
-        }
-
-        // Play single preview & stop when finished
-        mc.shuffleModeEnabled = false
-        mc.repeatMode = Player.REPEAT_MODE_OFF
-        mc.setMediaItems(listOf(mediaItem), 0, 0L)
-        mc.prepare()
-        mc.play()
-        persistPlaybackSnapshot(overridePositionMs = 0L)
-        beginListen(previewTrack, isPreview = true, sourceUrl = request.sourceUrl)
-    }
-
     fun playTrack(track: TrackEntity, queue: List<TrackEntity> = listOf(track)) {
         val index = queue.indexOfFirst { it.trackId == track.trackId }.coerceAtLeast(0)
         playQueue(queue.ifEmpty { listOf(track) }, startIndex = index, shuffle = false)
     }
 
-    fun playQueue(tracks: List<TrackEntity>, startIndex: Int = 0, shuffle: Boolean = false) {
+    /** Plays a playlist / list in order (next song = next in the list). */
+    fun playQueue(tracks: List<TrackEntity>, startIndex: Int = 0, shuffle: Boolean = false) =
+        startQueue(tracks, startIndex, shuffle, QueueMode.PLAYLIST)
+
+    /** Plays one song on its own; similar songs follow it ([RadioQueue] keeps adding them). */
+    fun playRadio(seed: TrackEntity) = startQueue(listOf(seed), 0, shuffle = false, mode = QueueMode.RADIO)
+
+    /**
+     * Adds songs to the end of the current radio queue. Ignored if a different queue started since
+     * ([session]) or the queue is a playlist.
+     */
+    fun appendToRadio(session: Long, tracks: List<TrackEntity>) {
+        val state = _uiState.value
+        if (state.queueMode != QueueMode.RADIO || state.queueSession != session) return
+        val have = state.queue.mapTo(HashSet()) { it.trackId }
+        val fresh = tracks.filter { have.add(it.trackId) }
+        if (fresh.isEmpty()) return
+        val mc = liveController() ?: return
+        _uiState.update { it.copy(queue = it.queue + fresh) }
+        mc.addMediaItems(fresh.map { it.toMediaItem() })
+        persistPlaybackSnapshot()
+    }
+
+    private fun startQueue(tracks: List<TrackEntity>, startIndex: Int, shuffle: Boolean, mode: QueueMode) {
         if (tracks.isEmpty()) return
         ensureForegroundMediaServiceStarted()
 
         val mc = liveController()
         if (mc == null) {
-            pendingPlayRequest = Triple(tracks, startIndex, shuffle)
+            pendingPlayRequest = PendingPlay(tracks, startIndex, shuffle, mode)
             return
         }
+        retriedStreams.clear()
 
         val clampedIndex = startIndex.coerceIn(0, tracks.lastIndex)
         val mediaItems = tracks.map { it.toMediaItem() }
@@ -418,12 +389,15 @@ class PlaybackController @Inject constructor(
                 currentIndex = clampedIndex,
                 currentTrack = tracks[clampedIndex],
                 shuffleEnabled = shuffle,
-                isPreviewMode = false,
-                isResolvingPreview = false,
-                previewRequest = null
+                isResolvingPreview = StreamTracks.isStream(tracks[clampedIndex]),
+                queueMode = mode,
+                queueSession = it.queueSession + 1,
+                // Radio never repeats one song or the whole short queue
+                repeatMode = if (mode == QueueMode.RADIO) Player.REPEAT_MODE_OFF else it.repeatMode
             )
         }
 
+        if (mode == QueueMode.RADIO) mc.repeatMode = Player.REPEAT_MODE_OFF
         mc.shuffleModeEnabled = shuffle
         mc.setMediaItems(mediaItems, clampedIndex, 0L)
         mc.prepare()
@@ -431,16 +405,18 @@ class PlaybackController @Inject constructor(
         persistPlaybackSnapshot(overridePositionMs = 0L)
 
         val started = tracks[clampedIndex]
-        beginListen(started, isPreview = false, sourceUrl = null)
+        beginListen(started, isPreview = StreamTracks.isStream(started), sourceUrl = started.sourceUrl)
         lastRecordedTrackId = started.trackId
-        scope.launch(Dispatchers.IO) {
-            repository.recordTrackPlayed(started.trackId)
+        if (!StreamTracks.isStream(started)) {
+            scope.launch(Dispatchers.IO) {
+                repository.recordTrackPlayed(started.trackId)
+            }
         }
     }
 
     fun addToQueue(track: TrackEntity) {
         val mc = liveController() ?: return
-        if (_uiState.value.queue.isEmpty() || _uiState.value.isPreviewMode) {
+        if (_uiState.value.queue.isEmpty()) {
             playTrack(track)
             return
         }
@@ -452,7 +428,7 @@ class PlaybackController @Inject constructor(
     fun playNext(track: TrackEntity) {
         val mc = liveController() ?: return
         val currentQueue = _uiState.value.queue
-        if (currentQueue.isEmpty() || _uiState.value.isPreviewMode) {
+        if (currentQueue.isEmpty()) {
             playTrack(track)
             return
         }
@@ -497,6 +473,8 @@ class PlaybackController @Inject constructor(
             return
         }
         ensureForegroundMediaServiceStarted()
+        // After an error (e.g. offline stream) the player is idle: prepare again before playing
+        if (mc.playbackState == Player.STATE_IDLE && mc.mediaItemCount > 0) mc.prepare()
         mc.play()
     }
 
@@ -567,6 +545,7 @@ class PlaybackController @Inject constructor(
 
     private fun TrackEntity.toMediaItem(): MediaItem {
         val playableUri = when {
+            StreamTracks.isStreamUri(contentUri) -> Uri.parse(contentUri)
             contentUri.startsWith("content://") || contentUri.startsWith("file://") ||
                 contentUri.startsWith("http://") || contentUri.startsWith("https://") -> Uri.parse(contentUri)
             filePath.startsWith("/") -> Uri.fromFile(File(filePath))
@@ -666,8 +645,7 @@ class PlaybackController @Inject constructor(
             positionMs = pos,
             shuffleEnabled = state.shuffleEnabled,
             repeatMode = state.repeatMode,
-            isPreviewMode = state.isPreviewMode,
-            previewRequest = state.previewRequest
+            queueMode = state.queueMode
         )
         runCatching {
             val payload = json.encodeToString(snapshot)
@@ -682,11 +660,20 @@ class PlaybackController @Inject constructor(
         if (saved.queue.isEmpty()) return
 
         val restoredTracks = saved.queue.mapNotNull { snap ->
-            val valid = snap.contentUri.startsWith("content://") ||
+            val isStream = StreamTracks.isStreamUri(snap.contentUri) || snap.trackId.startsWith("preview_")
+            val valid = isStream ||
+                snap.contentUri.startsWith("content://") ||
                 snap.contentUri.startsWith("http://") ||
                 snap.contentUri.startsWith("https://") ||
                 (snap.filePath.startsWith("/") && File(snap.filePath).exists())
-            if (valid) snap.toTrackEntity() else null
+            when {
+                !valid -> null
+                // 2.0 and older: a one-song "preview" with an expiring link becomes a stream
+                isStream -> StreamTracks.upgradeLegacy(
+                    snap.toTrackEntity().let { t -> t.copy(sourceUrl = t.sourceUrl ?: saved.previewRequest?.sourceUrl) }
+                )
+                else -> snap.toTrackEntity()
+            }
         }
         if (restoredTracks.isEmpty()) return
 
@@ -703,9 +690,8 @@ class PlaybackController @Inject constructor(
             isPlaying = false,
             shuffleEnabled = saved.shuffleEnabled,
             repeatMode = saved.repeatMode,
-            isPreviewMode = saved.isPreviewMode,
             isResolvingPreview = false,
-            previewRequest = saved.previewRequest
+            queueMode = saved.queueMode
         )
     }
 
@@ -724,7 +710,8 @@ class PlaybackController @Inject constructor(
         folderName = folderName,
         artworkUri = artworkUri,
         source = source,
-        isFavorite = isFavorite
+        isFavorite = isFavorite,
+        sourceUrl = sourceUrl
     )
 
     private fun SavedTrackSnapshot.toTrackEntity() = TrackEntity(
@@ -742,7 +729,8 @@ class PlaybackController @Inject constructor(
         folderName = folderName,
         artworkUri = artworkUri,
         source = source,
-        isFavorite = isFavorite
+        isFavorite = isFavorite,
+        sourceUrl = sourceUrl
     )
 
     @Serializable
@@ -761,7 +749,8 @@ class PlaybackController @Inject constructor(
         val folderName: String = "Music",
         val artworkUri: String? = null,
         val source: TrackSource = TrackSource.LOCAL_STORAGE,
-        val isFavorite: Boolean = false
+        val isFavorite: Boolean = false,
+        val sourceUrl: String? = null
     )
 
     @Serializable
@@ -771,8 +760,9 @@ class PlaybackController @Inject constructor(
         val positionMs: Long = 0L,
         val shuffleEnabled: Boolean = false,
         val repeatMode: Int = Player.REPEAT_MODE_OFF,
-        val isPreviewMode: Boolean = false,
-        val previewRequest: PreviewTrackRequest? = null
+        /** Pre-2.1 snapshots only: the preview song's details. */
+        val previewRequest: PreviewTrackRequest? = null,
+        val queueMode: QueueMode = QueueMode.PLAYLIST
     )
 
     companion object {

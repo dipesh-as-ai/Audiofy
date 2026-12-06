@@ -131,17 +131,102 @@ class RecommendationsTest {
         assertEquals(2, scored.size)
     }
 
+    // ---- 2.1: categories, played songs, now playing, refresh ----
+
+    private val mixedHistory = listOf(
+        listen("Kesariya", "Arijit Singh", completed = true, videoId = "kesariya001"),
+        listen("Kesariya", "Arijit Singh", completed = true, daysAgo = 1, videoId = "kesariya001"),
+        listen("Kesariya", "Arijit Singh", completed = true, daysAgo = 2, videoId = "kesariya001"),
+        listen("Blinding Lights", "The Weeknd", completed = true, daysAgo = 1, videoId = "blinding001"),
+        listen("Blinding Lights", "The Weeknd", completed = true, daysAgo = 2, videoId = "blinding001"),
+        listen("Blinding Lights", "The Weeknd", completed = true, daysAgo = 3, videoId = "blinding001"),
+        listen("Murder In My Mind", "Kordhell", completed = true, daysAgo = 1, videoId = "murder00001"),
+        listen("Murder In My Mind", "Kordhell", completed = true, daysAgo = 3, videoId = "murder00001")
+    )
+
+    private fun catCand(title: String, artist: String, rank: Int, source: String, category: SongCategory, origin: String = RecCandidate.RADIO) =
+        cand(title, artist, rank, source, origin).copy(category = category.name)
+
     @Test
-    fun `rows cap songs per artist and are titled from the seed`() {
-        val p = TasteProfile.build(history, emptyList(), emptyList(), now)
-        val seed = p.seeds.first()
-        val candidates = (0 until 12).map { i -> cand("Track $i", "Artist ${i % 4}", rank = i, source = seed.songKey) }
+    fun `listening is split into categories`() {
+        val p = TasteProfile.build(mixedHistory, emptyList(), emptyList(), now)
+        assertEquals(setOf(SongCategory.HINDI, SongCategory.ENGLISH, SongCategory.PHONK), p.categories.toSet())
+        assertEquals(SongCategory.HINDI, p.categories.first()) // listened to most
+        assertEquals("Kesariya", p.recentSeeds.first().title)  // played last
+    }
+
+    @Test
+    fun `rows never mix categories and a song shows up only once`() {
+        val p = TasteProfile.build(mixedHistory, emptyList(), emptyList(), now)
+        val kesariya = RecKeys.songKey("Kesariya", "Arijit Singh")
+        val weeknd = RecKeys.songKey("Blinding Lights", "The Weeknd")
+        val phonk = RecKeys.songKey("Murder In My Mind", "Kordhell")
+        val candidates =
+            (0 until 4).map { catCand("Hindi Radio $it", "Hindi Singer $it", it, kesariya, SongCategory.HINDI) } +
+            (0 until 4).map { catCand("Hindi Search $it", "Other Hindi $it", it, "cat:HINDI:q", SongCategory.HINDI, RecCandidate.CATEGORY) } +
+            (0 until 5).map { catCand("English Song $it", "Pop Star $it", it, weeknd, SongCategory.ENGLISH) } +
+            (0 until 5).map { catCand("Phonk Song $it", "Phonk Maker $it", it, phonk, SongCategory.PHONK) } +
+            // A radio that drifts into another language: stays in its own category
+            catCand("Stray English", "Somebody", 9, kesariya, SongCategory.ENGLISH)
         val scored = RecommendationRanker.score(candidates, p, emptySet(), emptySet())
-        val rows = RecommendationRanker.buildRows(scored, p)
-        assertEquals("Made for you", rows.first().title)
-        val counts = rows.first().items.groupingBy { it.candidate.artist }.eachCount()
-        assertTrue(counts.values.all { it <= 2 })
-        assertTrue(rows.any { it.title == "Because you played Kesariya" })
-        assertTrue(rows.any { it.title == "Discover new artists" })
+        val rows = RecommendationRanker.buildRows(scored, p, SeedPlan.of(p, null, 0))
+
+        assertEquals("Because you played Kesariya", rows.first().title)
+        assertTrue(rows.any { it.title == "Hindi for you" })
+        rows.forEach { row -> assertEquals(row.title, 1, row.items.map { it.category }.distinct().size) }
+        val all = rows.flatMap { r -> r.items.map { it.songKey } }
+        assertEquals(all.size, all.toSet().size)
+        assertTrue(rows.first().items.none { it.candidate.title == "Stray English" })
+    }
+
+    @Test
+    fun `songs you already played are never suggested`() {
+        val p = TasteProfile.build(mixedHistory, emptyList(), emptyList(), now)
+        val seed = p.seeds.first().songKey
+        val scored = RecommendationRanker.score(
+            listOf(
+                cand("Blinding Lights (Official Video)", "The Weeknd", 0, seed, id = "otherupload"),
+                cand("Some Upload", "Uploader", 1, seed, id = "murder00001"), // same video, other title
+                cand("Fresh Song", "New Artist", 2, seed)
+            ),
+            p, emptySet(), emptySet()
+        )
+        assertEquals(listOf("Fresh Song"), scored.map { it.candidate.title })
+    }
+
+    @Test
+    fun `the song playing now leads Explore`() {
+        val p = TasteProfile.build(mixedHistory, emptyList(), emptyList(), now)
+        val playing = Seed(RecKeys.songKey("Starboy", "The Weeknd"), "Starboy", "The Weeknd", "starboy0001", 0, 1.0, SongCategory.ENGLISH)
+        val plan = SeedPlan.of(p, playing, 0)
+        assertEquals("Kesariya", plan.previous?.title)
+        val candidates = (0 until 5).map { catCand("Like Starboy $it", "Singer $it", it, playing.songKey, SongCategory.ENGLISH) }
+        val rows = RecommendationRanker.buildRows(RecommendationRanker.score(candidates, p, emptySet(), emptySet()), p, plan)
+        assertEquals("Because you're listening to Starboy", rows.first().title)
+        assertEquals("Similar", rows.first().badge)
+    }
+
+    @Test
+    fun `each refresh builds from other songs of the same category`() {
+        val hindi = listOf("Tum Hi Ho", "Channa Mereya", "Apna Bana Le", "Raabta", "Kesariya", "Tera Ban Jaunga")
+        val library = hindi.mapIndexed { i, t -> track("h$i", t, "Singer $i") }
+        val p = TasteProfile.build(emptyList(), library, emptyList(), now)
+        assertEquals(listOf(SongCategory.HINDI), p.categories)
+        val round0 = SeedPlan.of(p, null, 0).byCategory.getValue(SongCategory.HINDI).map { it.title }
+        val round1 = SeedPlan.of(p, null, 1).byCategory.getValue(SongCategory.HINDI).map { it.title }
+        assertEquals(2, round0.size)
+        assertTrue(round0.intersect(round1.toSet()).isEmpty())
+    }
+
+    @Test
+    fun `songs shown before a refresh move to the back`() {
+        val p = TasteProfile.build(history, emptyList(), emptyList(), now)
+        val seed = p.seeds.first().songKey
+        val candidates = (0 until 4).map { cand("Song $it", "Artist $it", rank = it, source = seed) }
+        val first = RecommendationRanker.score(candidates, p, emptySet(), emptySet())
+        val seen = setOf(first[0].songKey, first[1].songKey)
+        val after = RecommendationRanker.score(candidates, p, emptySet(), emptySet(), shownBefore = seen)
+        assertEquals(setOf("Song 2", "Song 3"), after.take(2).map { it.candidate.title }.toSet())
+        assertEquals(4, after.size) // still there, just later
     }
 }

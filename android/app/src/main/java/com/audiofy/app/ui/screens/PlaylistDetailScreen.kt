@@ -120,7 +120,9 @@ fun PlaylistDetailScreen(
     onDeletePlaylist: () -> Unit,
     onReorder: (List<String>) -> Unit,
     onSharePlaylist: () -> Unit,
-    onShareTrack: (TrackEntity) -> Unit
+    onShareTrack: (TrackEntity) -> Unit,
+    /** Downloads a streamed song in this playlist. */
+    onDownloadTrack: (TrackEntity) -> Unit = {}
 ) {
     val coverUri = playlist?.coverImagePath ?: tracks.firstNotNullOfOrNull { it.artworkUri }
     val totalMs = tracks.sumOf { it.durationMs }
@@ -163,6 +165,7 @@ fun PlaylistDetailScreen(
         onAddSongsClick = { showAddSongsSheet = true },
         onReorder = onReorder,
         onShareTrack = onShareTrack,
+        onDownloadTrack = onDownloadTrack,
         extraAction = {
             if (tracks.isNotEmpty()) {
                 IconButton(onClick = onSharePlaylist) {
@@ -267,6 +270,7 @@ private fun CollectionDetailScaffold(
     onAddSongsClick: (() -> Unit)?,
     onReorder: ((List<String>) -> Unit)?,
     onShareTrack: (TrackEntity) -> Unit,
+    onDownloadTrack: (TrackEntity) -> Unit = {},
     extraAction: @Composable () -> Unit
 ) {
     var selectedTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -617,6 +621,7 @@ private fun CollectionDetailScaffold(
                         onAddToPlaylist = { onAddToPlaylist(track) },
                         onRemoveFromPlaylist = onRemoveFromPlaylist?.let { fn -> { fn(track.trackId) } },
                         onShare = { onShareTrack(track) },
+                        onDownload = { onDownloadTrack(track) },
                         dragHandle = if (reorderable) {
                             {
                                 Icon(

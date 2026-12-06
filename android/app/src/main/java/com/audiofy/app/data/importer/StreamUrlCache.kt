@@ -26,6 +26,11 @@ class StreamUrlCache @Inject constructor() {
         }
     }
 
+    /** Forgets a link that stopped working (expired or refused), so the next play resolves afresh. */
+    fun remove(keys: List<String>) {
+        synchronized(cache) { keys.filter { it.isNotBlank() }.forEach { cache.remove(normalizeKey(it)) } }
+    }
+
     fun get(keys: List<String>): YouTubeAudioResolver.ResolvedStream? {
         val now = System.currentTimeMillis()
         synchronized(cache) {

@@ -82,8 +82,9 @@ fun Modifier.glass(
     val palette = Aqua
     val effects = LocalEffects.current
     val clock = LocalWaterClock.current
-    val drawBubbles = bubbles && effects.bubbles
-    val drawGlow = glow && effects.glow
+    // Calm glass themes: no water, bubbles or halo, just frosted glass with a crisp rim
+    val drawBubbles = bubbles && effects.bubbles && palette.liquid
+    val drawGlow = glow && effects.glow && palette.liquid
     val fill: State<Float>? = if (pressable) rememberPressFill() else null
     val layered = if (fill != null) {
         // Own layer + a slight press-in scale; the scale is a layer property (no redraw)
@@ -97,7 +98,7 @@ fun Modifier.glass(
         this.graphicsLayer()
     }
     return layered.drawWithCache {
-        buildGlass(palette, shape, water, drawBubbles, drawGlow, selected, overlay, seed, clock, motion, fill)
+        buildGlass(palette, shape, if (palette.liquid) water else 0f, drawBubbles, drawGlow, selected, overlay, seed, clock, motion, fill)
     }
 }
 
@@ -180,11 +181,11 @@ private fun CacheDrawScope.buildGlass(
     val outline = shape.createOutline(size, layoutDirection, this)
     val path = Path().apply { addOutline(outline) }
     val nativePath = path.asAndroidPath()
-    val rimWidth = 1.2.dp.toPx()
+    val rimWidth = if (p.liquid) 1.2.dp.toPx() else 1.dp.toPx()
     val fillBrush = if (selected) Brush.verticalGradient(listOf(p.pillTop, p.pillBottom))
     else Brush.verticalGradient(listOf(p.glassTop, p.glassBottom))
     val sheen = Brush.verticalGradient(
-        0f to p.highlight.copy(alpha = if (selected) 0.35f else 0.45f),
+        0f to p.highlight.copy(alpha = if (selected) 0.35f else if (p.liquid) 0.45f else 0.28f),
         0.42f to Color.Transparent,
         endY = size.height
     )
@@ -203,12 +204,13 @@ private fun CacheDrawScope.buildGlass(
         p.isLight -> listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.30f))
         else -> listOf(Color(0x1A8E979F), Color(0x998E979F))
     }
-    val tex = WaterTextures.get(
+    val liquid = p.liquid
+    val tex = if (!liquid) null else WaterTextures.get(
         this, wavelength.roundToInt().coerceAtLeast(8), amp, max(depth, 16.dp.toPx()),
         waterColors[0], waterColors[1], p.waterCrest
     )
-    val backShader = BitmapShader(tex.back.asAndroidBitmap(), Shader.TileMode.REPEAT, Shader.TileMode.CLAMP)
-    val frontShader = BitmapShader(tex.front.asAndroidBitmap(), Shader.TileMode.REPEAT, Shader.TileMode.CLAMP)
+    val backShader = tex?.let { BitmapShader(it.back.asAndroidBitmap(), Shader.TileMode.REPEAT, Shader.TileMode.CLAMP) }
+    val frontShader = tex?.let { BitmapShader(it.front.asAndroidBitmap(), Shader.TileMode.REPEAT, Shader.TileMode.CLAMP) }
     val backPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
         .apply { shader = backShader; alpha = 140 }
     val frontPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
@@ -223,6 +225,11 @@ private fun CacheDrawScope.buildGlass(
 
     fun DrawScope.drawWater() {
         val f = fill?.value ?: 0f
+        if (tex == null || backShader == null || frontShader == null) {
+            // Calm glass press: the pane brightens a little instead of filling with water
+            if (f > 0.002f) drawPath(path, p.highlight, alpha = 0.16f * f)
+            return
+        }
         if (water <= 0f && f <= 0.002f) return
         val t = clock.value
         val level = restLevel + (-amp * 3f - restLevel) * f
@@ -267,7 +274,7 @@ private fun CacheDrawScope.buildGlass(
         for ((w, a) in glowStrokes) drawPath(path, p.glow, alpha = a, style = Stroke(w))
         if (!overlay) {
             // Dark: smoked base so the bright background streaks don't run through the text
-            if (!p.isLight && !selected) drawPath(path, DarkGlassBase)
+            if (liquid && !p.isLight && !selected) drawPath(path, DarkGlassBase)
             drawPath(path, fillBrush)
         }
         drawPath(path, sheen)

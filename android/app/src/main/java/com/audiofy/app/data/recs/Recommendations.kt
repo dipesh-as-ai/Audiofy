@@ -44,7 +44,10 @@ data class Seed(
     val artist: String,
     val videoId: String?,
     val durationMs: Long,
-    val weight: Double
+    val weight: Double,
+    val category: SongCategory = SongCategory.OTHER,
+    /** Last time it was listened to (0 = only in the library). */
+    val lastPlayedAt: Long = 0L
 )
 
 data class TasteProfile(
@@ -57,7 +60,18 @@ data class TasteProfile(
     /** Songs the user keeps skipping: never recommend them back. */
     val avoidSongKeys: Set<String>,
     /** Plays (new listens + legacy play counts) and downloads seen; drives the cold-start state. */
-    val signalCount: Int
+    val signalCount: Int,
+    /** Every song with a positive score, best first, at most two per artist (seeds rotate through it). */
+    val seedPool: List<Seed> = seeds,
+    /** Songs listened to lately, newest first ("Because you played …"). */
+    val recentSeeds: List<Seed> = emptyList(),
+    /** Songs the user already listened to: Explore never suggests them again. */
+    val playedSongKeys: Set<String> = emptySet(),
+    val playedVideoIds: Set<String> = emptySet(),
+    /** How much of the listening is Hindi, English, Phonk … */
+    val categoryWeights: Map<SongCategory, Double> = emptyMap(),
+    /** Artist key → the category most of their songs belong to. */
+    val artistCategories: Map<String, SongCategory> = emptyMap()
 ) {
     private val maxScore = artistScores.values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
 
@@ -73,6 +87,23 @@ data class TasteProfile(
 
     fun knowsArtist(artist: String): Boolean = RecKeys.artistKeys(artist).any { (artistScores[it] ?: 0.0) > 0.0 }
 
+    private val categoryTotal = categoryWeights.values.sum().takeIf { it > 0 } ?: 1.0
+
+    /** Share of the listening in [category], 0..1. */
+    fun categoryShare(category: SongCategory): Double = (categoryWeights[category] ?: 0.0) / categoryTotal
+
+    /** The categories the user really listens to, biggest first (each at least [MIN_CATEGORY_SHARE]). */
+    val categories: List<SongCategory> = categoryWeights.entries
+        .filter { it.key != SongCategory.OTHER && it.value > 0 }
+        .sortedByDescending { it.value }
+        .filterIndexed { i, e -> i == 0 || e.value / categoryTotal >= MIN_CATEGORY_SHARE }
+        .map { it.key }
+        .take(MAX_CATEGORIES)
+
+    /** Category of an artist the user knows, if any. */
+    fun categoryOfArtist(artist: String): SongCategory? =
+        RecKeys.artistKeys(artist).firstNotNullOfOrNull { artistCategories[it] }
+
     companion object {
         const val HALF_LIFE_DAYS = 14.0
         const val COLD_START_SIGNALS = 3
@@ -87,6 +118,10 @@ data class TasteProfile(
         const val W_LOCAL_FILE = 0.2
         private const val LOCAL_CAP_PER_ARTIST = 1.0
         private const val MAX_SEEDS = 5
+        private const val MAX_POOL_SEEDS = 40
+        private const val MAX_RECENT_SEEDS = 10
+        const val MIN_CATEGORY_SHARE = 0.10
+        const val MAX_CATEGORIES = 4
 
         fun decay(atMs: Long, nowMs: Long): Double {
             val days = max(0.0, (nowMs - atMs) / DAY_MS)
@@ -108,7 +143,10 @@ data class TasteProfile(
                 var completed = 0
                 var skips = 0
                 var lastSkipAt = 0L
+                var lastHeardAt = 0L
             }
+            val played = HashSet<String>()
+            val playedVideos = HashSet<String>()
             val songs = LinkedHashMap<String, SongAcc>()
 
             fun addArtist(artist: String, w: Double) {
@@ -138,6 +176,9 @@ data class TasteProfile(
                 addArtist(e.artist, w)
                 val s = song(e.title, e.artist, e.videoId, e.durationMs)
                 s.score += w
+                played += RecKeys.songKey(e.title, e.artist)
+                e.videoId?.let { playedVideos += it }
+                if (!e.skipped) s.lastHeardAt = max(s.lastHeardAt, e.startedAt)
                 if (e.completed) s.completed++
                 if (e.skipped) {
                     s.skips++
@@ -174,17 +215,56 @@ data class TasteProfile(
 
             val avoid = songs.filter { (_, s) -> s.completed == 0 && s.skips >= 2 }.keys
 
-            val seeds = mutableListOf<Seed>()
-            val seedArtists = HashSet<String>()
-            for ((key, s) in songs.entries.sortedByDescending { it.value.score }) {
-                if (seeds.size >= MAX_SEEDS) break
-                if (s.score <= 0.0 || key in avoid) continue
-                val artistKey = RecKeys.primaryArtistKey(s.artist)
-                if (!seedArtists.add(artistKey)) continue
-                seeds += Seed(key, s.title, s.artist, s.videoId, s.durationMs, s.score)
+            // Categories: clear guesses first, then each artist's usual category fills in unclear songs
+            val guesses = songs.mapValues { (_, s) -> SongCategories.classify(s.title, s.artist) }
+            val artistVotes = HashMap<String, HashMap<SongCategory, Double>>()
+            songs.forEach { (key, s) ->
+                val g = guesses.getValue(key)
+                if (!g.strong || s.score <= 0) return@forEach
+                val votes = artistVotes.getOrPut(RecKeys.primaryArtistKey(s.artist)) { HashMap() }
+                votes[g.category] = (votes[g.category] ?: 0.0) + s.score
+            }
+            val artistCategories = artistVotes.mapValues { (_, v) -> v.maxBy { it.value }.key }
+            fun categoryOf(key: String, s: SongAcc): SongCategory {
+                val g = guesses.getValue(key)
+                return if (g.strong) g.category else artistCategories[RecKeys.primaryArtistKey(s.artist)] ?: g.category
+            }
+            val categoryWeights = HashMap<SongCategory, Double>()
+            songs.forEach { (key, s) ->
+                if (s.score <= 0 || key in avoid) return@forEach
+                val c = categoryOf(key, s)
+                // Unclear songs with no known artist count half
+                val w = if (guesses.getValue(key).strong || RecKeys.primaryArtistKey(s.artist) in artistCategories) s.score else s.score * 0.5
+                categoryWeights[c] = (categoryWeights[c] ?: 0.0) + w
             }
 
-            return TasteProfile(scores, names, seeds, avoid, signals)
+            fun seedOf(key: String, s: SongAcc) =
+                Seed(key, s.title, s.artist, s.videoId, s.durationMs, s.score, categoryOf(key, s), s.lastHeardAt)
+
+            val ranked = songs.entries.filter { it.value.score > 0.0 && it.key !in avoid }.sortedByDescending { it.value.score }
+            val seeds = mutableListOf<Seed>()
+            val seedArtists = HashSet<String>()
+            val pool = mutableListOf<Seed>()
+            val poolArtists = HashMap<String, Int>()
+            for ((key, s) in ranked) {
+                val artistKey = RecKeys.primaryArtistKey(s.artist)
+                if (seeds.size < MAX_SEEDS && seedArtists.add(artistKey)) seeds += seedOf(key, s)
+                val n = poolArtists[artistKey] ?: 0
+                if (pool.size < MAX_POOL_SEEDS && n < 2) {
+                    poolArtists[artistKey] = n + 1
+                    pool += seedOf(key, s)
+                }
+            }
+            val recent = ranked.filter { it.value.lastHeardAt > 0 }
+                .sortedByDescending { it.value.lastHeardAt }
+                .take(MAX_RECENT_SEEDS)
+                .map { (key, s) -> seedOf(key, s) }
+
+            return TasteProfile(
+                artistScores = scores, artistNames = names, seeds = seeds, avoidSongKeys = avoid, signalCount = signals,
+                seedPool = pool, recentSeeds = recent, playedSongKeys = played, playedVideoIds = playedVideos,
+                categoryWeights = categoryWeights, artistCategories = artistCategories
+            )
         }
     }
 }
@@ -202,12 +282,45 @@ data class RecCandidate(
     /** Seed song key (radio) or "artist:<key>" (artist top songs). */
     val sourceKey: String,
     /** Position in the source list (0 = most related). */
-    val rank: Int
+    val rank: Int,
+    /** [SongCategory] name, decided when fetched (null in caches from before 2.1). */
+    val category: String? = null
 ) {
     companion object {
         const val RADIO = "radio"
         const val ARTIST = "artist"
+        const val CATEGORY = "category"
         fun artistSourceKey(artist: String) = "artist:" + RecKeys.primaryArtistKey(artist)
+        fun categorySourceKey(category: SongCategory, query: String) = "cat:${category.name}:$query"
+    }
+}
+
+/**
+ * Which songs Explore builds from this time: the song playing now, the one before it, the
+ * favourite, and a couple per category. [round] moves through the user's songs on every refresh.
+ */
+data class SeedPlan(
+    val nowPlaying: Seed?,
+    val previous: Seed?,
+    val favourite: Seed?,
+    val byCategory: Map<SongCategory, List<Seed>>
+) {
+    val all: List<Seed> = (listOfNotNull(nowPlaying, previous, favourite) + byCategory.values.flatten()).distinctBy { it.songKey }
+
+    companion object {
+        const val PER_CATEGORY = 2
+
+        fun of(profile: TasteProfile, nowPlaying: Seed?, round: Int): SeedPlan {
+            val previous = profile.recentSeeds.firstOrNull { it.songKey != nowPlaying?.songKey }
+            val favourite = profile.seeds.firstOrNull { it.songKey != nowPlaying?.songKey && it.songKey != previous?.songKey }
+            val taken = setOfNotNull(nowPlaying?.songKey, previous?.songKey, favourite?.songKey)
+            val byCategory = profile.categories.associateWith { cat ->
+                val pool = profile.seedPool.filter { it.category == cat && it.songKey !in taken }
+                if (pool.isEmpty()) emptyList()
+                else List(minOf(PER_CATEGORY, pool.size)) { i -> pool[(round * PER_CATEGORY + i).mod(pool.size)] }.distinctBy { it.songKey }
+            }
+            return SeedPlan(nowPlaying, previous, favourite, byCategory)
+        }
     }
 }
 
@@ -215,10 +328,12 @@ data class ScoredRec(
     val candidate: RecCandidate,
     val songKey: String,
     val score: Double,
-    val sourceKeys: Set<String>
+    val sourceKeys: Set<String>,
+    val category: SongCategory = SongCategory.OTHER
 )
 
-data class RecRow(val id: String, val title: String, val subtitle: String, val items: List<ScoredRec>)
+/** [badge]: short label on every card of the row ("Hindi", "Similar" …). */
+data class RecRow(val id: String, val title: String, val subtitle: String, val items: List<ScoredRec>, val badge: String = "")
 
 object RecommendationRanker {
     const val W_SEED = 0.45
@@ -234,30 +349,38 @@ object RecommendationRanker {
         candidates: List<RecCandidate>,
         profile: TasteProfile,
         excludeSongKeys: Set<String>,
-        excludeVideoIds: Set<String>
+        excludeVideoIds: Set<String>,
+        /** Songs already shown before the last refresh: they sink to the end of their rows. */
+        shownBefore: Set<String> = emptySet(),
+        /** Source key → category, for candidates cached without one. */
+        sourceCategories: Map<String, SongCategory> = emptyMap()
     ): List<ScoredRec> {
-        val seedWeight = profile.seeds.associate { it.songKey to it.weight }
+        val seedWeight = (profile.seedPool + profile.seeds + profile.recentSeeds).associate { it.songKey to it.weight }
         val maxSeedWeight = seedWeight.values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
         return candidates
-            .filter { it.videoId !in excludeVideoIds }
+            .filter { it.videoId !in excludeVideoIds && it.videoId !in profile.playedVideoIds }
             .groupBy { RecKeys.songKey(it.title, it.artist) }
-            .filterKeys { it !in excludeSongKeys && it !in profile.avoidSongKeys }
+            .filterKeys { it !in excludeSongKeys && it !in profile.avoidSongKeys && it !in profile.playedSongKeys }
             .mapNotNull { (key, group) ->
                 val best = group.minBy { it.rank }
                 val affinity = profile.affinity(best.artist)
                 if (affinity <= -0.5) return@mapNotNull null // an artist the user keeps skipping
+                val category = group.firstNotNullOfOrNull { c -> c.category?.let { runCatching { SongCategory.valueOf(it) }.getOrNull() } }
+                    ?: SongCategories.resolve(best.title, best.artist, sourceCategories[best.sourceKey] ?: profile.categoryOfArtist(best.artist))
                 val relevance = group.maxOf { c ->
                     val position = (1.0 - c.rank / RANK_SPAN).coerceAtLeast(0.05)
                     val strength = when (c.origin) {
                         RecCandidate.RADIO -> (seedWeight[c.sourceKey] ?: 0.0) / maxSeedWeight
+                        RecCandidate.CATEGORY -> 0.6 * profile.categoryShare(category)
                         else -> profile.affinity(c.artist).coerceAtLeast(0.0)
                     }
                     position * (0.5 + 0.5 * strength)
                 }
                 val agreement = 0.15 * (group.map { it.sourceKey }.distinct().size - 1).coerceAtMost(2)
                 val novelty = if (profile.knowsArtist(best.artist)) 0.3 else 1.0
-                val score = W_SEED * min(1.0, relevance + agreement) + W_AFFINITY * affinity + W_NOVELTY * novelty
-                ScoredRec(best, key, score, group.map { it.sourceKey }.toSet())
+                val seen = if (key in shownBefore) SHOWN_PENALTY else 0.0
+                val score = W_SEED * min(1.0, relevance + agreement) + W_AFFINITY * affinity + W_NOVELTY * novelty - seen
+                ScoredRec(best, key, score, group.map { it.sourceKey }.toSet(), category)
             }
             .sortedByDescending { it.score }
     }
@@ -277,37 +400,68 @@ object RecommendationRanker {
         return out
     }
 
-    /** Explore's personalised rows, best first. Rows with fewer than [MIN_ROW] songs are dropped. */
-    fun buildRows(scored: List<ScoredRec>, profile: TasteProfile): List<RecRow> {
+    /**
+     * Explore's personalised rows, best first. Every row stays inside one category (Hindi, English,
+     * Phonk …) and a song appears in only one row. Rows with fewer than [MIN_ROW] songs are dropped.
+     */
+    fun buildRows(scored: List<ScoredRec>, profile: TasteProfile, plan: SeedPlan = SeedPlan.of(profile, null, 0)): List<RecRow> {
         val rows = mutableListOf<RecRow>()
-        val madeForYou = diversify(scored, perArtist = 2, limit = 20)
-        if (madeForYou.size >= MIN_ROW) {
-            rows += RecRow("made_for_you", "Made for you", "A mix picked from what you play most", madeForYou)
-        }
-        val headline = madeForYou.take(6).map { it.songKey }.toSet()
+        val used = HashSet<String>()
 
-        profile.seeds.take(2).forEach { seed ->
-            val items = diversify(
-                scored.filter { seed.songKey in it.sourceKeys && it.songKey !in headline },
-                perArtist = 2, limit = 15
+        fun add(id: String, title: String, subtitle: String, badge: String, items: List<ScoredRec>, perArtist: Int, limit: Int) {
+            val picked = diversify(items.filter { it.songKey !in used }, perArtist, limit)
+            if (picked.size < MIN_ROW) return
+            used += picked.map { it.songKey }
+            rows += RecRow(id, title, subtitle, picked, badge)
+        }
+
+        fun seedRow(seed: Seed?, id: String, title: String, badge: String) {
+            seed ?: return
+            add(
+                id = "${id}_${seed.songKey}", title = "$title ${seed.title}", subtitle = "${seed.category.label}  •  ${seed.artist}",
+                badge = badge,
+                items = scored.filter { seed.songKey in it.sourceKeys && it.category == seed.category },
+                perArtist = 3, limit = 25
             )
-            if (items.size >= MIN_ROW) {
-                rows += RecRow("because_${seed.songKey}", "Because you played ${seed.title}", seed.artist, items)
-            }
         }
 
-        profile.topArtists.take(2).forEach { artist ->
+        // 1. What's playing now, and the song before it
+        seedRow(plan.nowPlaying, "now", "Because you're listening to", "Similar")
+        seedRow(plan.previous, "because", "Because you played", "Radio")
+
+        // 2. One row per category the user listens to
+        profile.categories.forEach { cat ->
+            add(
+                id = "cat_${cat.name}", title = "${cat.label} for you", subtitle = "New ${cat.label} songs picked from what you play",
+                badge = cat.label, items = scored.filter { it.category == cat }, perArtist = 2, limit = 30
+            )
+        }
+
+        // 3. The favourite song, and the other seeds of each category
+        seedRow(plan.favourite, "most", "Because you love", "Favourite")
+        plan.byCategory.values.flatten().forEach { seed ->
+            if (seed.songKey != plan.favourite?.songKey) seedRow(seed, "seed", "Because you like", seed.category.label)
+        }
+
+        // 4. Favourite artists
+        profile.topArtists.take(3).forEach { artist ->
             val source = RecCandidate.artistSourceKey(artist)
-            val items = scored.filter { source in it.sourceKeys }.take(15)
-            if (items.size >= MIN_ROW) rows += RecRow("more_$source", "More from $artist", "Songs you don't have yet", items)
+            add("more_$source", "More from $artist", "Songs you haven't heard yet", "Top song",
+                scored.filter { source in it.sourceKeys }, perArtist = 25, limit = 25)
         }
 
-        val discover = diversify(scored.filter { !profile.knowsArtist(it.candidate.artist) }, perArtist = 1, limit = 15)
-        if (discover.size >= MIN_ROW) {
-            rows += RecRow("discover", "Discover new artists", "Artists you haven't played, close to your taste", discover)
+        // 5. New artists, and whatever is left, still one category per row
+        profile.categories.take(2).forEach { cat ->
+            add("discover_${cat.name}", "New ${cat.label} artists", "Artists you haven't played yet", "New artist",
+                scored.filter { it.category == cat && !profile.knowsArtist(it.candidate.artist) }, perArtist = 1, limit = 25)
+        }
+        profile.categories.forEach { cat ->
+            add("more_cat_${cat.name}", "More ${cat.label}", "Keep exploring ${cat.label}", cat.label,
+                scored.filter { it.category == cat }, perArtist = 2, limit = 30)
         }
         return rows
     }
 
     const val MIN_ROW = 3
+    const val SHOWN_PENALTY = 1.0
 }

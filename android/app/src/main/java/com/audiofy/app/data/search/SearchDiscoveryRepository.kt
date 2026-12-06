@@ -8,13 +8,11 @@ import com.audiofy.app.data.youtube.YouTubeMusicInnerTube
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -30,13 +28,12 @@ import javax.inject.Singleton
 data class PopularArtist(val name: String, val imageUrl: String?)
 
 data class SearchDiscovery(
-    val moods: List<TrendingMood> = TrendingMoods.defaults(),
     val artists: List<PopularArtist> = emptyList()
 )
 
 /**
- * Data for the Search tab's idle state: taste-ordered mood chips and popular artists with photos.
- * Moods and the artist list are computed offline; photos come from YouTube Music once and are cached
+ * Data for the Search tab's idle state: popular artists with photos.
+ * The artist list is computed offline; photos come from YouTube Music once and are cached
  * on disk for [IMAGE_TTL_MS] (failed lookups too, so a missing photo isn't retried every visit).
  */
 @Singleton
@@ -58,7 +55,6 @@ class SearchDiscoveryRepository @Inject constructor(
     private val mutex = Mutex()
     private var cacheLoaded = false
 
-    private val moods = MutableStateFlow(TrendingMoods.defaults())
     private val chartArtists = MutableStateFlow<List<String>>(emptyList())
     private val images = MutableStateFlow<Map<String, CachedImage>>(emptyMap())
 
@@ -68,29 +64,14 @@ class SearchDiscoveryRepository @Inject constructor(
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val state: StateFlow<SearchDiscovery> =
-        combine(moods, artistNames, images) { m, names, imgs ->
+        combine(artistNames, images) { names, imgs ->
             SearchDiscovery(
-                moods = m,
                 artists = names.map { PopularArtist(it, imgs[key(it)]?.url?.ifBlank { null }) }
             )
         }.stateIn(scope, SharingStarted.Eagerly, SearchDiscovery())
 
     init {
-        startMoodUpdates()
         scope.launch { loadCache() }
-    }
-
-    @OptIn(FlowPreview::class)
-    private fun startMoodUpdates() {
-        scope.launch {
-            combine(repository.listenCount, repository.allTracks) { _, tracks -> tracks }
-                .debounce(1_500)
-                .collect { library ->
-                    val now = System.currentTimeMillis()
-                    val listens = runCatching { repository.recentListens(now - MOOD_WINDOW_MS) }.getOrDefault(emptyList())
-                    moods.value = TrendingMoods.rank(listens, library, now)
-                }
-        }
     }
 
     /** Explore's chart artists: the fallback faces before the user has a taste profile. */
@@ -130,6 +111,5 @@ class SearchDiscoveryRepository @Inject constructor(
     companion object {
         const val IMAGE_TTL_MS = 30L * 24 * 60 * 60 * 1000
         const val MAX_LOOKUPS = PopularArtists.MAX
-        private const val MOOD_WINDOW_MS = 60L * 24 * 60 * 60 * 1000
     }
 }

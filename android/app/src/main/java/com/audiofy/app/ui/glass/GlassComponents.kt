@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.audiofy.app.ui.theme.Aqua
+import com.audiofy.app.ui.theme.AudiofyPalette
 import android.graphics.Matrix
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -85,10 +87,17 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
-/** The theme's water background, drawn once behind the whole app (one static image). */
+/**
+ * The app backdrop. Aqua themes: the water image with drifting caustics and flowing wave lines.
+ * Calm glass themes: a still backdrop of soft colour orbs for the frosted panels to sit on.
+ */
 @Composable
 fun AquaBackground(modifier: Modifier = Modifier) {
     val palette = Aqua
+    if (!palette.liquid) {
+        CalmBackground(palette, modifier)
+        return
+    }
     val image = ImageBitmap.imageResource(palette.backgroundRes)
     val clock = LocalWaterClock.current
     val motion = LocalEffects.current.motion
@@ -180,10 +189,41 @@ fun AquaBackground(modifier: Modifier = Modifier) {
     )
 }
 
+/** Still, soft colour orbs on the theme colour; drawn once per size, never animated. */
+@Composable
+private fun CalmBackground(palette: AudiofyPalette, modifier: Modifier) {
+    Spacer(
+        modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                // (x, y, radius) as fractions of the width/height
+                val spots = listOf(
+                    Triple(0.92f * w, 0.06f * h, 0.95f * w),
+                    Triple(0.02f * w, 0.48f * h, 0.85f * w),
+                    Triple(0.75f * w, 0.98f * h, 1.0f * w)
+                )
+                val brushes = palette.orbs.zip(spots).map { (c, s) ->
+                    Triple(Brush.radialGradient(listOf(c, c.copy(alpha = 0f)), Offset(s.first, s.second), s.third), Offset(s.first, s.second), s.third)
+                }
+                onDrawBehind {
+                    drawRect(palette.bg)
+                    for ((b, c, r) in brushes) drawCircle(b, r, c)
+                }
+            }
+    )
+}
+
 /** Brush-stroke wave under screen titles: thick on the left, fading out to the right. */
 @Composable
 fun WaveUnderline(modifier: Modifier = Modifier, width: Dp = 120.dp) {
-    val color = if (Aqua.isLight) Color(0xFF2BA6C6) else Color.White
+    val palette = Aqua
+    val color = when {
+        !palette.liquid -> palette.accentGlow
+        palette.isLight -> Color(0xFF2BA6C6)
+        else -> Color.White
+    }
     val clock = LocalWaterClock.current
     Box(
         modifier

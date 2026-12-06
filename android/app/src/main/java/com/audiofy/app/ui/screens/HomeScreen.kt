@@ -163,7 +163,7 @@ fun HomeScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             pair.forEach { pl ->
                                 // Light: white glass. Dark: liquid-silver chrome with dark text (mockup)
-                                val chrome = !Aqua.isLight
+                                val chrome = !Aqua.isLight && Aqua.liquid
                                 val onCard = if (chrome) Aqua.onPill else Aqua.textPrimary
                                 GlassCard(
                                     modifier = Modifier.weight(1f).height(66.dp),

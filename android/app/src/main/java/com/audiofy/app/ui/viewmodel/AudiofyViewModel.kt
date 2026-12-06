@@ -7,6 +7,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.audiofy.app.data.recs.RecommendationRepository
+import com.audiofy.app.data.recs.ExploreFeedRepository
+import com.audiofy.app.data.recs.ExploreFeed
 import com.audiofy.app.data.recs.RecommendationsState
 import com.audiofy.app.data.search.SearchDiscovery
 import com.audiofy.app.data.search.SearchDiscoveryRepository
@@ -54,9 +56,12 @@ import com.audiofy.app.data.model.FolderSummary
 import com.audiofy.app.data.model.OnlineSearchItem
 import com.audiofy.app.data.model.OnlineSearchResults
 import com.audiofy.app.data.model.PreviewTrackRequest
+import com.audiofy.app.data.stream.StreamTracks
+import com.audiofy.app.data.repository.LikedMatch
 import com.audiofy.app.data.model.SortOrder
 import com.audiofy.app.data.model.SpotifyChartsSnapshot
 import com.audiofy.app.data.model.SpotifyMetadata
+import com.audiofy.app.data.model.SpotifyTrackMeta
 import com.audiofy.app.data.repository.AudiofyRepository
 import com.audiofy.app.data.storage.LocalMediaScanner
 import com.audiofy.app.data.storage.MediaDeleteHelper
@@ -153,7 +158,8 @@ class AudiofyViewModel @Inject constructor(
     private val updateChecker: UpdateChecker,
     private val updateInstaller: UpdateInstaller,
     private val songFinder: SongFinder,
-    private val searchDiscoveryRepository: SearchDiscoveryRepository
+    private val searchDiscoveryRepository: SearchDiscoveryRepository,
+    private val exploreFeedRepository: ExploreFeedRepository
 ) : ViewModel() {
 
     // ---- Song finder (identify the exact song used in a reel / Short / saved video) ----
@@ -424,9 +430,17 @@ class AudiofyViewModel @Inject constructor(
                 }
         }
         viewModelScope.launch {
-            playbackController.previewReplayRequests.collect { request ->
-                previewOnlineSong(request)
-            }
+            playbackController.messages.collect { _uiMessages.tryEmit(it) }
+        }
+        viewModelScope.launch {
+            // A streamed song that got downloaded: its playlist entries switch to the file
+            repository.allTracks
+                .map { it.size }
+                .distinctUntilChanged()
+                .collect { runCatching { repository.reconcileDownloadedStreams() } }
+        }
+        viewModelScope.launch {
+            repository.allTracks.collect { allTracksSnapshot = it }
         }
     }
 
@@ -736,8 +750,50 @@ class AudiofyViewModel @Inject constructor(
     fun observeTracksForFolder(folderPath: String): Flow<List<TrackEntity>> =
         allTracks.map { list -> list.filter { it.folderPath == folderPath || it.folderName == folderPath } }
 
+    /**
+     * One song tapped on its own (Home, Explore, Search): it plays, then similar songs follow.
+     * Playlists and All songs use [playQueue] / [playPlaylist] and play in order instead.
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun playTrack(track: TrackEntity, queue: List<TrackEntity> = listOf(track)) {
-        playbackController.playTrack(track, queue)
+        playbackController.playRadio(track)
+    }
+
+    /** Streams any song (not downloaded) and keeps similar songs coming after it. */
+    fun streamTrack(track: TrackEntity) {
+        playbackController.playRadio(if (StreamTracks.isStream(track)) StreamTracks.upgradeLegacy(track) else track)
+    }
+
+    /** Latest downloaded library, for matching online songs to files you already have. */
+    @Volatile private var allTracksSnapshot: List<TrackEntity> = emptyList()
+
+    // ---- Liked Songs (heart) ----
+    /** Liked songs, matched by id (stream or download) and by title + artist. */
+    val likedSongs: StateFlow<LikedSet> = repository.likedTracks
+        .map { LikedSet.of(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LikedSet())
+
+    fun toggleLiked(track: TrackEntity) {
+        viewModelScope.launch {
+            val nowLiked = runCatching { repository.toggleLiked(track) }.getOrNull() ?: return@launch
+            _uiMessages.tryEmit(if (nowLiked) "Added to Liked Songs" else "Removed from Liked Songs")
+        }
+    }
+
+    /** Downloads any song: a streamed one, or an online result. */
+    fun downloadTrack(track: TrackEntity) {
+        val req = if (StreamTracks.isStream(track)) StreamTracks.toPreviewRequest(track) else return
+        viewModelScope.launch {
+            importManager.enqueueSingleTrack(
+                title = req.title,
+                artist = req.artist,
+                trackId = req.id,
+                durationMs = req.durationMs,
+                coverUrl = req.coverUrl,
+                sourceUrl = req.sourceUrl
+            )
+            _uiMessages.tryEmit("Downloading \"${req.title}\"...")
+        }
     }
 
     fun playQueue(tracks: List<TrackEntity>, startIndex: Int = 0, shuffle: Boolean = false) {
@@ -783,12 +839,28 @@ class AudiofyViewModel @Inject constructor(
     fun useEqualizerPreset(index: Short) = playbackController.equalizerManager.usePreset(index)
 
     /** Creates a user playlist, optionally pre-filled with one or many songs (in the given order). */
-    fun createPlaylist(name: String, description: String = "", initialTrackIds: List<String> = emptyList()) {
+    fun createPlaylist(
+        name: String,
+        description: String = "",
+        initialTrackIds: List<String> = emptyList(),
+        /** Songs to save first (streamed songs aren't in the database yet). */
+        initialTracks: List<TrackEntity> = emptyList()
+    ) {
         viewModelScope.launch {
             val id = repository.createPlaylist(name, description)
-            if (initialTrackIds.isNotEmpty()) repository.addTracksToPlaylist(id, initialTrackIds.distinct())
+            if (initialTracks.isNotEmpty()) repository.addTrackEntitiesToPlaylist(id, initialTracks.distinctBy { it.trackId })
+            else if (initialTrackIds.isNotEmpty()) repository.addTracksToPlaylist(id, initialTrackIds.distinct())
             val songs = if (initialTrackIds.isEmpty()) "" else " with ${initialTrackIds.size} song${if (initialTrackIds.size == 1) "" else "s"}"
             _uiMessages.tryEmit("Playlist \"${name.trim()}\" created$songs")
+        }
+    }
+
+    /** Adds songs (downloaded or streamed) to a playlist. */
+    fun addTrackEntitiesToPlaylist(playlistId: String, tracks: List<TrackEntity>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            repository.addTrackEntitiesToPlaylist(playlistId, tracks)
+            _uiMessages.tryEmit("Added ${tracks.size} song${if (tracks.size == 1) "" else "s"} to playlist")
         }
     }
 
@@ -879,7 +951,7 @@ class AudiofyViewModel @Inject constructor(
     /** Personalised Explore rows; re-ranked on every listen, refreshed from the network as taste changes. */
     val recommendations: StateFlow<RecommendationsState> = recommendationRepository.state
 
-    /** Search tab idle state: taste-ordered mood chips and popular artists with photos. */
+    /** Search tab idle state: popular artists with photos. */
     val searchDiscovery: StateFlow<SearchDiscovery> = searchDiscoveryRepository.state
 
     /** Search tab became visible: fetch any missing artist photos (cached for 30 days). */
@@ -888,8 +960,18 @@ class AudiofyViewModel @Inject constructor(
         searchDiscoveryRepository.refreshImages()
     }
 
+    /** Explore's endless part: related songs and playlists, loaded page by page. */
+    val exploreFeed: StateFlow<ExploreFeed> = exploreFeedRepository.state
+
+    /** Explore scrolled near the end (or opened with an empty feed). */
+    fun loadMoreExplore() = exploreFeedRepository.loadMore()
+
+    /** Pull down / refresh button: new recommendations, new feed, fresh charts. */
+    fun refreshExplore() = loadExplore(forceRefresh = true)
+
     fun loadExplore(forceRefresh: Boolean = false) {
-        if (forceRefresh) recommendationRepository.refresh()
+        // The feed refresh also refetches the recommendations
+        if (forceRefresh) exploreFeedRepository.refresh()
         val current = _exploreState.value
         if (exploreLoadedOnce && !forceRefresh && current.charts.topTracks.isNotEmpty()) return
         exploreLoadedOnce = true
@@ -911,6 +993,7 @@ class AudiofyViewModel @Inject constructor(
     /** "Not interested" on a recommendation card. */
     fun notInterestedInRecommendation(item: ExploreTrackHighlight) {
         recommendationRepository.notInterested(item.title, item.artist)
+        exploreFeedRepository.hide(item.title, item.artist)
         _uiMessages.tryEmit("Got it. You won't see \"${item.title}\" again.")
     }
 
@@ -1319,32 +1402,33 @@ class AudiofyViewModel @Inject constructor(
         openCollectionPreview(playlistUrl, isSpotify = false)
     }
 
+    /** A song of an online playlist / album as a stream (or the downloaded file if you have it). */
+    fun streamTrackOf(t: SpotifyTrackMeta, collection: SpotifyMetadata): TrackEntity {
+        val stream = StreamTracks.build(
+            rawId = t.trackId, title = t.title, artist = t.artist, album = collection.title,
+            coverUrl = t.coverUrl.ifBlank { collection.coverUrl }, durationMs = t.durationMs,
+            sourceUrl = t.trackUrl.ifBlank { t.uri }
+        )
+        return localCopyOf(stream) ?: stream
+    }
+
+    private fun localCopyOf(stream: TrackEntity): TrackEntity? {
+        val library = allTracksSnapshot
+        val wantedId = StreamTracks.downloadedIdFor(stream.trackId)
+        return library.firstOrNull { it.trackId == wantedId || it.spotifyTrackId == StreamTracks.requestIdFor(stream.trackId) }
+            ?: library.firstOrNull { LikedMatch.sameSong(it, stream) }
+    }
+
+    /** Plays an online playlist / album in order without downloading it. */
+    fun streamCollection(collection: SpotifyMetadata, startIndex: Int) {
+        val tracks = collection.tracks.map { streamTrackOf(it, collection) }
+        if (tracks.isEmpty()) return
+        playbackController.playQueue(tracks, startIndex.coerceIn(0, tracks.lastIndex), shuffle = false)
+    }
+
+    /** Streams an online song (search result, chart, Explore pick); similar songs follow it. */
     fun previewOnlineSong(request: PreviewTrackRequest) {
-        previewResolveJob?.cancel()
-        previewResolveJob = viewModelScope.launch {
-            playbackController.setResolvingPreview(request)
-            runCatching {
-                val fastSpotifyPreview = request.spotifyPreviewUrl.takeIf { it.isNotBlank() }
-                if (fastSpotifyPreview != null) {
-                    fastSpotifyPreview
-                } else {
-                    withContext(Dispatchers.IO) {
-                        youtubeAudioResolver.resolvePreviewStream(
-                            trackId = request.id,
-                            title = request.title,
-                            artist = request.artist,
-                            expectedDurationMs = request.durationMs,
-                            directSourceUrl = request.sourceUrl
-                        ).streamUrl
-                    }
-                }
-            }.onSuccess { streamUrl ->
-                playbackController.playOnlinePreview(request, streamUrl)
-            }.onFailure { err ->
-                playbackController.clearPreviewLoading()
-                _uiMessages.tryEmit("Preview unavailable: ${err.message ?: "Stream error"}")
-            }
-        }
+        playbackController.playRadio(StreamTracks.fromPreviewRequest(request))
     }
 
     fun downloadCurrentPreview() {
@@ -1376,3 +1460,21 @@ private const val UPDATE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
 private const val LIVE_SEARCH_DEBOUNCE_MS = 350L
 private const val SUGGESTION_DEBOUNCE_MS = 200L
 private const val LIVE_SEARCH_MIN_CHARS = 2
+
+/** The heart's lookup: liked song ids (stream prefixes stripped) and title + artist keys. */
+@Immutable
+data class LikedSet(val ids: Set<String> = emptySet(), val songKeys: Set<String> = emptySet()) {
+    fun contains(track: TrackEntity?): Boolean {
+        if (track == null) return false
+        return normalize(track.trackId) in ids ||
+            com.audiofy.app.data.recs.RecKeys.songKey(track.title, track.artist) in songKeys
+    }
+
+    companion object {
+        private fun normalize(id: String) = StreamTracks.downloadedIdFor(id.removePrefix("preview_"))
+        fun of(tracks: List<TrackEntity>) = LikedSet(
+            ids = tracks.mapTo(HashSet()) { normalize(it.trackId) },
+            songKeys = tracks.mapTo(HashSet()) { com.audiofy.app.data.recs.RecKeys.songKey(it.title, it.artist) }
+        )
+    }
+}

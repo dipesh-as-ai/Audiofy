@@ -1,5 +1,9 @@
 package com.audiofy.app.ui.screens
 
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import com.audiofy.app.ui.components.LikeButton
+import com.audiofy.app.data.stream.StreamTracks
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -209,7 +213,9 @@ fun SearchImportScreen(
     onSearchWordsHeard: (String) -> Unit = {},
     /** Idle-state Trending Searches + Popular Artists (2.0). */
     discovery: SearchDiscovery = SearchDiscovery(),
-    onSearchShown: () -> Unit = {}
+    onSearchShown: () -> Unit = {},
+    /** Heart / add-to-playlist on song results. */
+    songActions: SongActions? = null
 ) {
     val clipboard = LocalClipboardManager.current
     var songsCategory by rememberSaveable { mutableStateOf(OnlineCategory.ALL) }
@@ -263,6 +269,14 @@ fun SearchImportScreen(
     var showAllArtists by rememberSaveable { mutableStateOf(false) }
     val palette = Aqua
     LaunchedEffect(Unit) { onSearchShown() }
+    var showLikedImport by remember { mutableStateOf(false) }
+    if (showLikedImport) {
+        LikedImportSheet(
+            onSignIn = { showLikedImport = false; onOpenLikedSongsWeb() },
+            onUploadFile = { showLikedImport = false; onPickLikedSongsFile() },
+            onDismiss = { showLikedImport = false }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -270,6 +284,14 @@ fun SearchImportScreen(
     ) {
         item(key = "search_header") {
             ScreenHeader(title = "Search", subtitle = "Find your favourite music") {
+                // Import Spotify liked songs (sign in or upload an export)
+                GlassCircleButton(
+                    icon = Icons.Rounded.Favorite,
+                    contentDescription = "Import Spotify liked songs",
+                    onClick = { showLikedImport = true },
+                    size = 56.dp
+                )
+                Spacer(Modifier.width(10.dp))
                 // Decorative orb from the mockup; tapping it jumps into the search field
                 GlassCircleButton(
                     icon = Icons.Rounded.Search,
@@ -367,18 +389,13 @@ fun SearchImportScreen(
                             onPlayTrack = onPlayTrack,
                             onPreviewOnlineTrack = onPreviewOnlineTrack,
                             onDownloadOnlineTrack = onDownloadOnlineTrack,
-                            onOpenOnlineCollection = onOpenOnlineCollection
+                            onOpenOnlineCollection = onOpenOnlineCollection,
+                            songActions = songActions
                         )
                     }
                 }
 
                 if (results == null && linkIdle && !onlineSearchState.isSearching) {
-                    item(key = "songs_liked_import") {
-                        LikedSongsImportRow(
-                            onSignIn = onOpenLikedSongsWeb,
-                            onUploadFile = onPickLikedSongsFile
-                        )
-                    }
                     discoveryItems(discovery, onSearch = onSuggestionClick, onSeeAllArtists = { showAllArtists = true })
                 }
             }
@@ -419,7 +436,8 @@ fun SearchImportScreen(
                             onPlayTrack = onPlayTrack,
                             onPreviewOnlineTrack = onPreviewOnlineTrack,
                             onDownloadOnlineTrack = onDownloadOnlineTrack,
-                            onOpenOnlineCollection = onOpenOnlineCollection
+                            onOpenOnlineCollection = onOpenOnlineCollection,
+                            songActions = songActions
                         )
                     }
                     youtubeExtractState is YouTubeExtractUiState.Idle && youtubeUrlInput.isBlank() -> {
@@ -557,6 +575,28 @@ private fun SearchSuggestionChips(suggestions: List<String>, onClick: (String) -
     }
 }
 
+/** "Import Spotify liked songs", opened from the heart button next to the search orb. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LikedImportSheet(onSignIn: () -> Unit, onUploadFile: () -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Aqua.surface) {
+        Column(Modifier.padding(bottom = 28.dp)) {
+            Text(
+                "Import Spotify liked songs",
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.padding(horizontal = 20.dp)
+            )
+            Text(
+                "Sign in to Spotify, or upload the JSON / CSV export of your liked songs.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Aqua.textSecondary,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+            )
+            LikedSongsImportRow(onSignIn = onSignIn, onUploadFile = onUploadFile)
+        }
+    }
+}
+
 @Composable
 private fun LikedSongsImportRow(
     onSignIn: () -> Unit,
@@ -597,27 +637,13 @@ private fun LikedSongsImportRow(
     }
 }
 
-/** Search idle state (new in 2.0): mood chips ordered by taste, then popular artists with photos. */
+/** Search idle state: popular artists with photos (by taste). */
 @OptIn(ExperimentalLayoutApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.discoveryItems(
     discovery: SearchDiscovery,
     onSearch: (String) -> Unit,
     onSeeAllArtists: () -> Unit
 ) {
-    if (discovery.moods.isNotEmpty()) {
-        item(key = "trending_searches") {
-            SectionHeader(title = "Trending Searches")
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                discovery.moods.forEach { mood ->
-                    GlassPill(text = mood.label, onClick = { onSearch(mood.query) }, icon = moodIcon(mood.icon), height = 40.dp)
-                }
-            }
-        }
-    }
     if (discovery.artists.isNotEmpty()) {
         item(key = "popular_artists") {
             SectionHeader(
@@ -635,22 +661,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.discoveryItems(
             }
         }
     }
-}
-
-private fun moodIcon(id: String): ImageVector = when (id) {
-    "fire" -> Icons.Outlined.LocalFireDepartment
-    "note" -> Icons.Outlined.MusicNote
-    "leaf" -> Icons.Outlined.Eco
-    "bolt" -> Icons.Outlined.Bolt
-    "bars" -> Icons.Rounded.Equalizer
-    "cloud" -> Icons.Outlined.Cloud
-    "heart" -> Icons.Outlined.FavoriteBorder
-    "party" -> Icons.Outlined.Celebration
-    "speed" -> Icons.Outlined.Speed
-    "gym" -> Icons.Outlined.FitnessCenter
-    "movie" -> Icons.Outlined.Movie
-    "mic" -> Icons.Outlined.Mic
-    else -> Icons.Outlined.MusicNote
 }
 
 /** "See all" for Popular Artists: every artist as a 3-column grid of bubbles. */
@@ -830,7 +840,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.onlineResultsItems(
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
     onPreviewOnlineTrack: (PreviewTrackRequest) -> Unit,
     onDownloadOnlineTrack: (OnlineSearchItem) -> Unit,
-    onOpenOnlineCollection: (OnlineSearchItem) -> Unit
+    onOpenOnlineCollection: (OnlineSearchItem) -> Unit,
+    songActions: SongActions? = null
 ) {
     if (category in listOf(OnlineCategory.ALL, OnlineCategory.SONGS) && results.tracks.isNotEmpty()) {
         item {
@@ -843,10 +854,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.onlineResultsItems(
         itemsIndexed(results.tracks, key = { idx, it -> "${scopeKey}_s_${idx}_${it.id}" }) { _, item ->
             val localMatch = downloadedBySpotifyId[item.id] ?: downloadedBySpotifyId["yt_${item.id}"]
             val isQueued = item.id in activeDownloadIds || "yt_${item.id}" in activeDownloadIds
+            val asTrack = localMatch ?: StreamTracks.fromOnlineSearchItem(item)
             OnlineResultRow(
                 item = item,
                 isDownloaded = localMatch != null,
                 isQueued = isQueued,
+                isLiked = songActions?.isLiked?.invoke(asTrack) == true,
+                onToggleLike = songActions?.let { a -> { a.onToggleLike(asTrack) } },
+                onAddToPlaylist = songActions?.let { a -> { a.onAddToPlaylist(asTrack) } },
                 onPreview = {
                     if (localMatch != null) {
                         onPlayTrack(localMatch, downloadedTracks)
@@ -1046,7 +1061,10 @@ private fun OnlineResultRow(
     isDownloaded: Boolean,
     isQueued: Boolean,
     onPreview: () -> Unit,
-    onDownload: () -> Unit
+    onDownload: () -> Unit,
+    isLiked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -1078,22 +1096,27 @@ private fun OnlineResultRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        when {
-            isDownloaded -> IconButton(onClick = onPreview) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = PurpleGlow)
+        // Tap the row to stream it; heart, add-to-playlist and download are optional
+        if (onToggleLike != null) LikeButton(isLiked, onToggleLike, size = 22.dp)
+        if (onAddToPlaylist != null) {
+            IconButton(onClick = onAddToPlaylist) {
+                Icon(Icons.Rounded.PlaylistAdd, contentDescription = "Add to playlist", tint = TextPrimary)
             }
+        }
+        when {
+            isDownloaded -> Icon(
+                Icons.Rounded.CheckCircle,
+                contentDescription = "Downloaded",
+                tint = PurpleSoft,
+                modifier = Modifier.padding(12.dp).size(22.dp)
+            )
             isQueued -> CircularProgressIndicator(
                 color = PurpleGlow,
                 modifier = Modifier.padding(12.dp).size(20.dp),
                 strokeWidth = 2.dp
             )
-            else -> {
-                IconButton(onClick = onPreview) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Preview", tint = PurpleGlow)
-                }
-                IconButton(onClick = onDownload) {
-                    Icon(Icons.Rounded.Download, contentDescription = "Download", tint = PurpleSoft)
-                }
+            else -> IconButton(onClick = onDownload) {
+                Icon(Icons.Rounded.Download, contentDescription = "Download", tint = PurpleSoft)
             }
         }
     }
@@ -1310,3 +1333,10 @@ fun YouTubeExtractorBottomSheet(
         }
     }
 }
+
+/** Heart and add-to-playlist for any song (downloaded or streamed). */
+class SongActions(
+    val isLiked: (TrackEntity) -> Boolean,
+    val onToggleLike: (TrackEntity) -> Unit,
+    val onAddToPlaylist: (TrackEntity) -> Unit
+)

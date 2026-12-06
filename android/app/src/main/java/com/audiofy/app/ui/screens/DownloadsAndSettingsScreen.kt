@@ -85,6 +85,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import com.audiofy.app.ui.glass.AquaBackground
 import com.audiofy.app.ui.glass.glass
 import com.audiofy.app.ui.theme.LocalAudiofyPalette
 
@@ -296,36 +297,27 @@ fun SettingsScreen(
             ) {
                 Text("Appearance", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(14.dp))
-                // Stored 1.x ids (purple_night, paper…) resolve to their Aqua theme
+                // Older stored ids (1.x looks, 2.0 Aqua) resolve to their calm glass theme
                 val activeThemeId = AudiofyPalettes.byId(selectedThemeId).id
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AudiofyPalettes.all.forEach { palette ->
-                        ThemePreview(
-                            palette = palette,
-                            selected = palette.id == activeThemeId,
-                            onClick = { onThemeChange(palette.id) },
-                            modifier = Modifier.weight(1f)
-                        )
+                Text("Frosted glass, calm and still", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(10.dp))
+                AudiofyPalettes.calmThemes.chunked(3).forEachIndexed { row, themes ->
+                    if (row > 0) Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        themes.forEach { palette ->
+                            ThemePreview(
+                                palette = palette,
+                                selected = palette.id == activeThemeId,
+                                onClick = { onThemeChange(palette.id) },
+                                modifier = Modifier.weight(1f),
+                                compact = true
+                            )
+                        }
+                        repeat(3 - themes.size) { Spacer(Modifier.weight(1f)) }
                     }
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Reduce effects", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Turns off bubbles, glow and water motion. Switches on by itself in Battery Saver and on phones with little memory.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Switch(
-                        checked = reduceEffects,
-                        onCheckedChange = onReduceEffectsChange,
-                        colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = PurplePrimary)
-                    )
                 }
             }
         }
@@ -490,8 +482,14 @@ fun SettingsScreen(
 
 /** A theme choice drawn with that theme's own background, glass and text (independent of the active theme). */
 @Composable
-private fun ThemePreview(palette: AudiofyPalette, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(20.dp)
+private fun ThemePreview(
+    palette: AudiofyPalette,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    val shape = RoundedCornerShape(if (compact) 16.dp else 20.dp)
     Column(
         modifier = modifier
             .clip(shape)
@@ -500,43 +498,45 @@ private fun ThemePreview(palette: AudiofyPalette, selected: Boolean, onClick: ()
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         CompositionLocalProvider(LocalAudiofyPalette provides palette) {
-            Box(Modifier.fillMaxWidth().height(150.dp)) {
-                Image(
-                    painter = painterResource(palette.backgroundRes),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.BottomCenter,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Column(Modifier.padding(12.dp)) {
-                    Text("Aa", style = MaterialTheme.typography.headlineMedium, color = palette.textPrimary)
-                    Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().height(if (compact) 92.dp else 150.dp)) {
+                AquaBackground(Modifier.matchParentSize())
+                Column(Modifier.padding(if (compact) 9.dp else 12.dp)) {
+                    Text(
+                        "Aa",
+                        style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineMedium,
+                        color = palette.textPrimary
+                    )
+                    Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(34.dp)
+                            .height(if (compact) 22.dp else 34.dp)
                             .glass(RoundedCornerShape(50), water = 0.3f, seed = palette.id.hashCode())
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
                     Box(
                         Modifier
-                            .width(70.dp)
-                            .height(26.dp)
+                            .width(if (compact) 40.dp else 70.dp)
+                            .height(if (compact) 18.dp else 26.dp)
                             .glass(RoundedCornerShape(50), water = 0.2f, selected = true, bubbles = false)
                     )
                 }
             }
             Row(
-                Modifier.fillMaxWidth().background(palette.bg).padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .background(palette.bg)
+                    .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = if (compact) 8.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     palette.displayName,
-                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
                     color = palette.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
-                if (selected) Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = palette.accentGlow, modifier = Modifier.size(20.dp))
+                if (selected) Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = palette.accentGlow, modifier = Modifier.size(if (compact) 16.dp else 20.dp))
             }
         }
     }

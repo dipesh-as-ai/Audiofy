@@ -129,7 +129,9 @@ fun NowPlayingScreen(
     onSetSleepTimer: (Int?) -> Unit,
     onEqualizerEnabled: (Boolean) -> Unit,
     onEqualizerBandChange: (Short, Short) -> Unit,
-    onEqualizerPreset: (Short) -> Unit
+    onEqualizerPreset: (Short) -> Unit,
+    isLiked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null
 ) {
     val track = state.currentTrack ?: return
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
@@ -243,12 +245,15 @@ fun NowPlayingScreen(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (state.isResolvingPreview) "Connecting preview stream..." else track.artist,
+                        text = if (state.isResolvingPreview) "Connecting..." else track.artist,
                         style = MaterialTheme.typography.bodyMedium,
                         color = PurpleBadgeText.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (onToggleLike != null) {
+                    com.audiofy.app.ui.components.LikeButton(isLiked, onToggleLike, size = 28.dp)
                 }
                 if (state.isPreviewMode) {
                     when {

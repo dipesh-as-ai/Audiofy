@@ -43,13 +43,13 @@ private fun AudiofyPalette.toColorScheme(): ColorScheme {
 
 @Composable
 fun AudiofyTheme(
-    palette: AudiofyPalette = AudiofyPalettes.AquaLight,
+    palette: AudiofyPalette = AudiofyPalettes.Default,
     effects: Effects = Effects.Full,
     content: @Composable () -> Unit
 ) {
     val scheme = remember(palette) { palette.toColorScheme() }
     val typography = remember(palette) { audiofyTypography(palette) }
-    val waterClock = rememberWaterClock(running = effects.motion)
+    val waterClock = rememberWaterClock(running = effects.motion && palette.liquid)
     CompositionLocalProvider(
         LocalAudiofyPalette provides palette,
         LocalEffects provides effects,

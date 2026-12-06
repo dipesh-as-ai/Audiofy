@@ -14,7 +14,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -55,6 +58,12 @@ class AudiofyMediaService : MediaLibraryService() {
     @Inject
     lateinit var playbackController: PlaybackController
 
+    @Inject
+    lateinit var streamResolver: StreamResolver
+
+    @Inject
+    lateinit var radioQueue: RadioQueue
+
     private var player: ExoPlayer? = null
     private var mediaLibrarySession: MediaLibrarySession? = null
 
@@ -76,7 +85,10 @@ class AudiofyMediaService : MediaLibraryService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        // Streamed songs carry an audiofy-stream:// link that is resolved when the player opens it
+        val dataSourceFactory = ResolvingDataSource.Factory(DefaultDataSource.Factory(this), streamResolver.dataSourceResolver())
         val exoPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(dataSourceFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -89,6 +101,7 @@ class AudiofyMediaService : MediaLibraryService() {
         })
         equalizerManager.attachToSession(exoPlayer.audioSessionId)
         player = exoPlayer
+        radioQueue.start()
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP

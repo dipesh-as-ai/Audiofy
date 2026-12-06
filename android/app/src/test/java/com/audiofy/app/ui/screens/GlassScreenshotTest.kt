@@ -1,5 +1,10 @@
 package com.audiofy.app.ui.screens
 
+import com.audiofy.app.data.model.OnlineSearchItem
+import com.audiofy.app.data.model.SpotifyEntityType
+import com.audiofy.app.data.stream.StreamTracks
+import com.audiofy.app.data.recs.FeedItem
+import com.audiofy.app.data.recs.ExploreFeed
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -24,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.audiofy.app.data.local.PlaylistEntity
@@ -43,7 +49,6 @@ import com.audiofy.app.ui.viewmodel.YouTubeExtractUiState
 import com.audiofy.app.data.finder.FinderState
 import com.audiofy.app.data.search.PopularArtist
 import com.audiofy.app.data.search.SearchDiscovery
-import com.audiofy.app.data.search.TrendingMoods
 import com.audiofy.app.ui.components.MiniPlayerBar
 import com.audiofy.app.ui.glass.AquaBackground
 import com.audiofy.app.ui.glass.Effects
@@ -88,8 +93,8 @@ class GlassScreenshotTest {
         coil.Coil.setImageLoader(coil.ImageLoader.Builder(context).allowHardware(false).crossfade(false).build())
     }
 
-    @Test fun homeLight() = shot("home_light", AudiofyPalettes.AquaLight, 0) { Home() }
-    @Test fun homeDark() = shot("home_dark", AudiofyPalettes.AquaDark, 0) { Home() }
+    @Test fun homeLight() = shot("home_light", AudiofyPalettes.GlassPaper, 0) { Home() }
+    @Test fun homeDark() = shot("home_dark", AudiofyPalettes.GlassMidnight, 0) { Home() }
 
     @Composable
     private fun Home() {
@@ -119,11 +124,32 @@ class GlassScreenshotTest {
         )
     }
 
-    @Test fun exploreLight() = shot("explore_light", AudiofyPalettes.AquaLight, 1) { Explore() }
-    @Test fun exploreDark() = shot("explore_dark", AudiofyPalettes.AquaDark, 1) { Explore() }
+    @Test fun exploreLight() = shot("explore_light", AudiofyPalettes.GlassPaper, 1) { Explore() }
+    @Test fun exploreDark() = shot("explore_dark", AudiofyPalettes.GlassMidnight, 1) { Explore() }
+
+    @Test fun exploreFeedDark() = shot("explore_feed_dark", AudiofyPalettes.GlassMidnight, 1) { Explore(feedFirst = true) }
+    @Test fun exploreFeedPaper() = shot("explore_feed_paper", AudiofyPalettes.GlassPaper, 1) { Explore(feedFirst = true) }
+
+    private val songActions = SongActions(isLiked = { it.title.endsWith("1") }, onToggleLike = {}, onAddToPlaylist = {})
+
+    private fun sampleFeed() = ExploreFeed(
+        items = buildList {
+            add(FeedItem.Header("h1", "Because you like Kesariya", "Arijit Singh"))
+            (1..4).forEach { i ->
+                add(FeedItem.Song("s$i", StreamTracks.fromVideo("vid0000000$i", "Related Song $i", "Artist $i", "", 200_000L + i * 1000)))
+            }
+            add(
+                FeedItem.Collections(
+                    "c1", "Playlists like Arijit Singh", "Stream them or import them",
+                    (1..4).map { i -> OnlineSearchItem(id = "pl$i", title = "Mix $i", subtitle = "Playlist", coverUrl = "", entityType = SpotifyEntityType.PLAYLIST, sourceUrl = "https://music.youtube.com/playlist?list=PL$i") }
+                )
+            )
+        },
+        isLoadingMore = true
+    )
 
     @Composable
-    private fun Explore() {
+    private fun Explore(feedFirst: Boolean = false) {
         ExploreScreen(
             state = ExploreUiState(),
             downloadedTracks = Sample.downloads,
@@ -145,13 +171,15 @@ class GlassScreenshotTest {
                 ),
                 isColdStart = false,
                 hasLoaded = true
-            ),
-            heavyRotation = Sample.downloads
+            ).let { if (feedFirst) it.copy(rows = it.rows.take(1)) else it },
+            heavyRotation = if (feedFirst) emptyList() else Sample.downloads,
+            feed = sampleFeed(),
+            songActions = songActions
         )
     }
 
-    @Test fun searchLight() = shot("search_light", AudiofyPalettes.AquaLight, 2) { Search() }
-    @Test fun searchDark() = shot("search_dark", AudiofyPalettes.AquaDark, 2) { Search() }
+    @Test fun searchLight() = shot("search_light", AudiofyPalettes.GlassPaper, 2) { Search() }
+    @Test fun searchDark() = shot("search_dark", AudiofyPalettes.GlassMidnight, 2) { Search() }
 
     @Composable
     private fun Search() {
@@ -197,14 +225,13 @@ class GlassScreenshotTest {
             onPreviewFinderCandidate = { _, _ -> },
             onDownloadFinderCandidate = { _, _ -> },
             discovery = SearchDiscovery(
-                moods = TrendingMoods.defaults(7),
                 artists = Sample.downloads.take(4).map { PopularArtist(it.artist, it.artworkUri) }
             )
         )
     }
 
-    @Test fun libraryLight() = shot("library_light", AudiofyPalettes.AquaLight, 3) { Library() }
-    @Test fun libraryDark() = shot("library_dark", AudiofyPalettes.AquaDark, 3) { Library() }
+    @Test fun libraryLight() = shot("library_light", AudiofyPalettes.GlassPaper, 3) { Library() }
+    @Test fun libraryDark() = shot("library_dark", AudiofyPalettes.GlassMidnight, 3) { Library() }
 
     @Composable
     private fun Library() {
@@ -223,8 +250,8 @@ class GlassScreenshotTest {
         )
     }
 
-    @Test fun settingsLight() = shot("settings_light", AudiofyPalettes.AquaLight, 0) { Settings("aqua_light") }
-    @Test fun settingsDark() = shot("settings_dark", AudiofyPalettes.AquaDark, 0) { Settings("purple_night") }
+    @Test fun settingsLight() = shot("settings_light", AudiofyPalettes.GlassPaper, 0) { Settings("glass_paper") }
+    @Test fun settingsDark() = shot("settings_dark", AudiofyPalettes.GlassMidnight, 0) { Settings("glass_midnight") }
 
     @Composable
     private fun Settings(themeId: String) {
@@ -246,15 +273,22 @@ class GlassScreenshotTest {
         )
     }
 
+    @Test fun homePurple() = shot("home_purple", AudiofyPalettes.GlassPurple, 0) { Home() }
+    @Test fun searchPaper() = shot("search_paper", AudiofyPalettes.GlassPaper, 2) { Search() }
+    @Test fun libraryForest() = shot("library_forest", AudiofyPalettes.GlassForest, 3) { Library() }
+    @Test fun exploreMidnight() = shot("explore_midnight", AudiofyPalettes.GlassMidnight, 1) { Explore() }
+    @Test fun homeMint() = shot("home_mint", AudiofyPalettes.GlassMint, 0) { Home() }
+    @Test fun settingsCalm() = shot("settings_purple", AudiofyPalettes.GlassPurple, 0) { Settings("glass_purple") }
+
     /** Frame sequence (water flow + press fill/drain on a quick pick) for a GIF. */
-    @Test fun animHome() = sequence("anim_home", AudiofyPalettes.AquaLight) { Home() }
-    @Test fun animSearchDark() = sequence("anim_search_dark", AudiofyPalettes.AquaDark, tab = 2) { Search() }
+    @Test fun animHome() = sequence("anim_home", AudiofyPalettes.GlassPaper) { Home() }
+    @Test fun animSearchDark() = sequence("anim_search_dark", AudiofyPalettes.GlassMidnight, tab = 2) { Search() }
 
     private fun sequence(name: String, palette: AudiofyPalette, tab: Int = 0, content: @Composable () -> Unit) {
         compose.mainClock.autoAdvance = false
         compose.setContent { Frame(palette, tab, content) }
         settle()
-        val target = if (tab == 0) compose.onAllNodesWithText("Liked Songs")[0] else compose.onAllNodesWithText("Phonk")[0]
+        val target = if (tab == 0) compose.onAllNodesWithText("Liked Songs")[0] else compose.onAllNodesWithContentDescription("Import Spotify liked songs")[0]
         repeat(36) { i ->
             when (i) {
                 8 -> target.performTouchInput { down(center) }

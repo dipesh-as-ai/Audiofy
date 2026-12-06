@@ -44,19 +44,36 @@ class PaletteContrastTest {
     @Test
     fun `theme ids are unique and unknown ids fall back to the default`() {
         assertEquals(AudiofyPalettes.all.size, AudiofyPalettes.all.map { it.id }.toSet().size)
-        assertEquals(AudiofyPalettes.AquaLight, AudiofyPalettes.byId("does-not-exist"))
-        assertEquals(AudiofyPalettes.AquaLight, AudiofyPalettes.byId(null))
-        assertEquals(AudiofyPalettes.AquaDark, AudiofyPalettes.byId("aqua_dark"))
+        assertEquals(AudiofyPalettes.GlassPurple, AudiofyPalettes.byId("does-not-exist"))
+        assertEquals(AudiofyPalettes.GlassPurple, AudiofyPalettes.byId(null))
+        assertEquals(AudiofyPalettes.GlassPurple, AudiofyPalettes.Default)
     }
 
     @Test
-    fun `1x theme choices move to the closest Aqua theme`() {
-        assertEquals("aqua_light", AudiofyPalettes.migrateId("paper"))
-        assertEquals("aqua_light", AudiofyPalettes.migrateId("mint"))
-        assertEquals("aqua_dark", AudiofyPalettes.migrateId("purple_night"))
-        assertEquals("aqua_dark", AudiofyPalettes.migrateId("midnight"))
-        assertEquals("aqua_dark", AudiofyPalettes.migrateId("forest"))
-        assertEquals("aqua_light", AudiofyPalettes.migrateId(null))
+    fun `older theme choices move to the closest calm theme`() {
+        // 1.x looks
+        assertEquals("glass_purple", AudiofyPalettes.migrateId("purple_night"))
+        assertEquals("glass_midnight", AudiofyPalettes.migrateId("midnight"))
+        assertEquals("glass_paper", AudiofyPalettes.migrateId("paper"))
+        assertEquals("glass_forest", AudiofyPalettes.migrateId("forest"))
+        assertEquals("glass_mint", AudiofyPalettes.migrateId("mint"))
+        // 2.0 Aqua themes (removed in 2.1)
+        assertEquals("glass_paper", AudiofyPalettes.migrateId("aqua_light"))
+        assertEquals("glass_midnight", AudiofyPalettes.migrateId("aqua_dark"))
+        assertEquals("glass_purple", AudiofyPalettes.migrateId(null))
+    }
+
+    @Test
+    fun `only the five calm glass themes, none with water`() {
+        assertEquals(
+            listOf("glass_purple", "glass_midnight", "glass_paper", "glass_forest", "glass_mint"),
+            AudiofyPalettes.all.map { it.id }
+        )
+        AudiofyPalettes.all.forEach { p ->
+            assertEquals(p, AudiofyPalettes.byId(p.id))
+            assertFalse(p.liquid)
+            assertEquals(3, p.orbs.size)
+        }
     }
 
     @Test

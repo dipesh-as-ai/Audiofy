@@ -1,5 +1,9 @@
 package com.audiofy.app.ui.components
 
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -157,7 +161,9 @@ fun TrackRow(
     /** Shown to the right of the ⋮ button on reorderable lists (playlists). */
     dragHandle: (@Composable () -> Unit)? = null,
     /** Hairline above the row, between list items (Home "Downloaded Songs"). */
-    showDivider: Boolean = false
+    showDivider: Boolean = false,
+    /** Offered for streamed (not downloaded) songs. */
+    onDownload: (() -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val palette = LocalAudiofyPalette.current
@@ -240,7 +246,16 @@ fun TrackRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (track.source == TrackSource.SPOTIFY_IMPORT || track.source == TrackSource.YOUTUBE_IMPORT) {
+                if (track.source == TrackSource.STREAM) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudQueue,
+                        contentDescription = "Streams online",
+                        tint = TextSecondary,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .padding(end = 4.dp)
+                    )
+                } else if (track.source == TrackSource.SPOTIFY_IMPORT || track.source == TrackSource.YOUTUBE_IMPORT) {
                     Icon(
                         imageVector = Icons.Rounded.Download,
                         contentDescription = "Downloaded",
@@ -299,6 +314,16 @@ fun TrackRow(
                             onAddToPlaylist()
                         }
                     )
+                    if (onDownload != null && track.source == TrackSource.STREAM) {
+                        DropdownMenuItem(
+                            text = { Text("Download", color = TextPrimary) },
+                            leadingIcon = { Icon(Icons.Rounded.Download, null, tint = PurpleSoft) },
+                            onClick = {
+                                menuExpanded = false
+                                onDownload()
+                            }
+                        )
+                    }
                     if (onShare != null) {
                         DropdownMenuItem(
                             text = { Text("Share song", color = TextPrimary) },
@@ -426,7 +451,9 @@ fun MiniPlayerBar(
     onTogglePlayPause: () -> Unit,
     onDownloadPreview: () -> Unit,
     onAddToPlaylist: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLiked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null
 ) {
     val palette = LocalAudiofyPalette.current
     val effects = LocalEffects.current
@@ -453,7 +480,7 @@ fun MiniPlayerBar(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isPreviewMode) {
-                        TagBadge("PREVIEW", Modifier.padding(end = 8.dp))
+                        TagBadge("STREAM", Modifier.padding(end = 8.dp))
                     }
                     Text(
                         text = track.title,
@@ -465,7 +492,7 @@ fun MiniPlayerBar(
                     )
                 }
                 Text(
-                    text = if (isResolvingPreview) "Loading stream preview..." else track.artist,
+                    text = if (isResolvingPreview) "Connecting..." else track.artist,
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
                     maxLines = 1,
@@ -473,6 +500,9 @@ fun MiniPlayerBar(
                 )
                 Spacer(Modifier.height(8.dp))
                 MiniProgressLine(positionMsFlow, durationMsFlow)
+            }
+            if (onToggleLike != null) {
+                LikeButton(isLiked, onToggleLike)
             }
             if (!isPreviewMode) {
                 IconButton(onClick = onAddToPlaylist) {
@@ -502,7 +532,7 @@ fun MiniPlayerBar(
                         IconButton(onClick = onDownloadPreview) {
                             Icon(
                                 imageVector = Icons.Rounded.Download,
-                                contentDescription = "Download previewed song",
+                                contentDescription = "Download song",
                                 tint = PurpleGlow
                             )
                         }
@@ -526,6 +556,27 @@ fun MiniPlayerBar(
                 }
             }
         }
+    }
+}
+
+/** Heart that saves a song to Liked Songs; pops when tapped. */
+@Composable
+fun LikeButton(liked: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 24.dp) {
+    val palette = LocalAudiofyPalette.current
+    var bump by remember { mutableIntStateOf(0) }
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (bump % 2 == 1) 1.25f else 1f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 600f),
+        finishedListener = { if (bump % 2 == 1) bump++ },
+        label = "likePop"
+    )
+    IconButton(onClick = { bump++; onToggle() }, modifier = modifier) {
+        Icon(
+            imageVector = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+            contentDescription = if (liked) "Remove from Liked Songs" else "Add to Liked Songs",
+            tint = if (liked) palette.accentGlow else palette.textPrimary,
+            modifier = Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }
+        )
     }
 }
 

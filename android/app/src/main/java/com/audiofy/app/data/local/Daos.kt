@@ -28,7 +28,7 @@ class AudiofyTypeConverters {
 
 @Dao
 interface TrackDao {
-    @Query("SELECT * FROM tracks ORDER BY dateAdded DESC")
+    @Query("SELECT * FROM tracks WHERE source != 'STREAM' ORDER BY dateAdded DESC")
     fun observeAllTracks(): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM tracks WHERE source IN ('SPOTIFY_IMPORT', 'YOUTUBE_IMPORT') ORDER BY dateAdded DESC")
@@ -38,26 +38,33 @@ interface TrackDao {
     fun observeLocalTracks(): Flow<List<TrackEntity>>
 
 
-    @Query("SELECT * FROM tracks WHERE lastPlayedAt > 0 ORDER BY lastPlayedAt DESC LIMIT 20")
+    @Query("SELECT * FROM tracks WHERE lastPlayedAt > 0 AND source != 'STREAM' ORDER BY lastPlayedAt DESC LIMIT 20")
     fun observeRecentlyPlayed(): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE playCount > 0 ORDER BY playCount DESC LIMIT 25")
+    @Query("SELECT * FROM tracks WHERE playCount > 0 AND source != 'STREAM' ORDER BY playCount DESC LIMIT 25")
     fun observeMostPlayed(): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM tracks WHERE trackId = :trackId LIMIT 1")
     suspend fun getTrackById(trackId: String): TrackEntity?
 
-    @Query("SELECT * FROM tracks WHERE spotifyTrackId = :spotifyTrackId LIMIT 1")
+    @Query("SELECT * FROM tracks WHERE spotifyTrackId = :spotifyTrackId AND source != 'STREAM' LIMIT 1")
     suspend fun getBySpotifyId(spotifyTrackId: String): TrackEntity?
 
-    @Query("SELECT * FROM tracks WHERE LOWER(artist) = LOWER(:artist) AND LOWER(title) = LOWER(:title) LIMIT 1")
+    @Query("SELECT * FROM tracks WHERE LOWER(artist) = LOWER(:artist) AND LOWER(title) = LOWER(:title) AND source != 'STREAM' LIMIT 1")
     suspend fun findByArtistAndTitle(artist: String, title: String): TrackEntity?
 
-    @Query("SELECT * FROM tracks WHERE filePath = :filePath OR contentUri = :filePath LIMIT 1")
+    @Query("SELECT * FROM tracks WHERE (filePath = :filePath OR contentUri = :filePath) AND source != 'STREAM' LIMIT 1")
     suspend fun getByPath(filePath: String): TrackEntity?
 
-    @Query("SELECT * FROM tracks")
+    /** Every downloaded / on-device track (streams excluded). */
+    @Query("SELECT * FROM tracks WHERE source != 'STREAM'")
     suspend fun getAllOnce(): List<TrackEntity>
+
+    @Query("SELECT * FROM tracks WHERE source = 'STREAM'")
+    suspend fun getStreamTracks(): List<TrackEntity>
+
+    @Query("SELECT trackId FROM tracks WHERE source = 'STREAM' AND trackId NOT IN (SELECT trackId FROM playlist_track_cross_ref)")
+    suspend fun orphanStreamIds(): List<String>
 
     @Upsert
     suspend fun upsertTrack(track: TrackEntity)
@@ -189,6 +196,37 @@ interface PlaylistDao {
 
     @Query("DELETE FROM playlists WHERE playlistId = :playlistId")
     suspend fun deletePlaylist(playlistId: String)
+
+    @Query("SELECT * FROM playlist_track_cross_ref WHERE trackId = :trackId")
+    suspend fun crossRefsForTrack(trackId: String): List<PlaylistTrackCrossRef>
+
+    /** Moves a song's place in every playlist to another track id (a stream that got downloaded). */
+    @Transaction
+    suspend fun replaceTrackEverywhere(oldId: String, newId: String) {
+        for (ref in crossRefsForTrack(oldId)) {
+            insertCrossRef(ref.copy(trackId = newId))
+            removeTrackFromPlaylist(ref.playlistId, oldId)
+        }
+    }
+
+    /** The heart's playlist: "Liked Songs", imported one first. */
+    @Query(
+        """
+        SELECT * FROM playlists WHERE LOWER(name) = LOWER(:name)
+        ORDER BY CASE source WHEN 'USER_CREATED' THEN 1 ELSE 0 END, createdAt ASC LIMIT 1
+        """
+    )
+    suspend fun findPlaylistByName(name: String): PlaylistEntity?
+
+    @Query(
+        """
+        SELECT t.* FROM tracks t
+        INNER JOIN playlist_track_cross_ref c ON c.trackId = t.trackId
+        INNER JOIN playlists p ON p.playlistId = c.playlistId
+        WHERE LOWER(p.name) = LOWER(:name)
+        """
+    )
+    fun observeTracksInPlaylistsNamed(name: String): Flow<List<TrackEntity>>
 }
 
 @Dao

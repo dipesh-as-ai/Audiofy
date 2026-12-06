@@ -112,7 +112,7 @@ object ListenRules {
 
     /** YouTube id from "yt_<id>", "preview_yt_<id>", or a watch / youtu.be URL. */
     fun videoIdFor(trackId: String?, sourceUrl: String?): String? {
-        val id = trackId?.removePrefix("preview_")
+        val id = trackId?.removePrefix("preview_")?.removePrefix("st_")
         if (id != null && id.startsWith("yt_")) {
             id.removePrefix("yt_").takeIf { it.length == 11 }?.let { return it }
         }

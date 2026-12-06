@@ -6,6 +6,9 @@ import com.audiofy.app.data.local.AudiofyPreferences
 import com.audiofy.app.data.repository.AudiofyRepository
 import com.audiofy.app.data.youtube.YouTubeMusicInnerTube
 import com.audiofy.app.playback.ListenRules
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import com.audiofy.app.playback.PlaybackController
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +40,9 @@ data class RecommendationsState(
     val isRefreshing: Boolean = false,
     val hasLoaded: Boolean = false,
     /** Favourite artists (display names, best first); feeds Search → Popular Artists. */
-    val topArtists: List<String> = emptyList()
+    val topArtists: List<String> = emptyList(),
+    /** The kinds of music the user listens to, biggest first (Hindi, English, Phonk …). */
+    val categories: List<SongCategory> = emptyList()
 )
 
 /**
@@ -54,7 +59,8 @@ class RecommendationRepository @Inject constructor(
     private val innerTube: YouTubeMusicInnerTube,
     private val youtube: YouTubeAudioResolver,
     private val preferences: AudiofyPreferences,
-    private val json: Json
+    private val json: Json,
+    private val playback: PlaybackController
 ) {
     private val _state = MutableStateFlow(RecommendationsState())
     val state: StateFlow<RecommendationsState> = _state.asStateFlow()
@@ -62,8 +68,15 @@ class RecommendationRepository @Inject constructor(
     @Serializable
     private data class Cache(
         val candidates: List<RecCandidate> = emptyList(),
-        val fetchedAt: Map<String, Long> = emptyMap()
+        val fetchedAt: Map<String, Long> = emptyMap(),
+        /** Refresh count: moves the seeds and category searches along each time. */
+        val round: Int = 0,
+        /** Song key → when it was on screen before a refresh (those sink to the end of the rows). */
+        val shown: Map<String, Long> = emptyMap()
     )
+
+    /** The song playing (or paused) now: Explore's first row is built from it. */
+    @Volatile private var nowPlaying: Seed? = null
 
     private val mutex = Mutex()
     private var cache = Cache()
@@ -86,11 +99,27 @@ class RecommendationRepository @Inject constructor(
                 .debounce(1_500)
                 .collect { update(fetch = true, force = false) }
         }
+        scope.launch {
+            playback.uiState
+                .map { it.currentTrack }
+                .distinctUntilChangedBy { t -> t?.let { RecKeys.songKey(it.title, it.artist) } }
+                .debounce(1_500)
+                .collect { track ->
+                    nowPlaying = track?.let {
+                        Seed(
+                            songKey = RecKeys.songKey(it.title, it.artist), title = it.title, artist = it.artist,
+                            videoId = ListenRules.videoIdFor(it.trackId, it.sourceUrl), durationMs = it.durationMs,
+                            weight = 1.0, category = SongCategories.classify(it.title, it.artist).category
+                        )
+                    }
+                    update(fetch = true, force = false)
+                }
+        }
     }
 
     /** Pull-to-refresh / refresh button: refetch every source now. */
     fun refresh() {
-        scope.launch { update(fetch = true, force = true) }
+        scope.launch { update(fetch = true, force = true, newRound = true) }
     }
 
     /** "Not interested": hide this song from now on and re-rank. */
@@ -99,14 +128,25 @@ class RecommendationRepository @Inject constructor(
         scope.launch { update(fetch = false, force = false) }
     }
 
-    private suspend fun update(fetch: Boolean, force: Boolean) = mutex.withLock {
+    private suspend fun update(fetch: Boolean, force: Boolean, newRound: Boolean = false) = mutex.withLock {
         withContext(Dispatchers.IO) {
             if (!cacheLoaded) {
                 cache = runCatching { json.decodeFromString(Cache.serializer(), cacheFile.readText()) }.getOrDefault(Cache())
                 cacheLoaded = true
             }
+            if (newRound) {
+                // Pull to refresh: what is on screen now goes to the back, and new seeds take over
+                val now = System.currentTimeMillis()
+                val onScreen = _state.value.rows.flatMap { r -> r.items.map { it.songKey } }
+                cache = cache.copy(
+                    round = cache.round + 1,
+                    shown = (cache.shown.filterValues { now - it < SHOWN_TTL_MS } + onScreen.associateWith { now })
+                        .entries.sortedByDescending { it.value }.take(MAX_SHOWN).associate { it.key to it.value }
+                )
+            }
             var profile = buildProfile()
-            publish(profile)
+            var plan = SeedPlan.of(profile, nowPlaying, cache.round)
+            publish(profile, plan)
             if (!fetch || profile.isColdStart) return@withContext
 
             val now = System.currentTimeMillis()
@@ -117,9 +157,13 @@ class RecommendationRepository @Inject constructor(
             }
 
             val stale: (String) -> Boolean = { key -> force || now - (cache.fetchedAt[key] ?: 0L) > CACHE_TTL_MS }
-            val seedsToFetch = profile.seeds.filter { stale(it.songKey) }
+            val seedsToFetch = plan.all.filter { stale(it.songKey) }
             val artistsToFetch = profile.topArtists.take(MAX_ARTISTS).filter { stale(RecCandidate.artistSourceKey(it)) }
-            if (seedsToFetch.isEmpty() && artistsToFetch.isEmpty()) return@withContext
+            // One search per category, a different one each refresh ("latest hindi songs", "drift phonk" …)
+            val searchesToFetch = profile.categories.mapNotNull { cat ->
+                cat.searches.takeIf { it.isNotEmpty() }?.let { q -> cat to q[cache.round.mod(q.size)] }
+            }.filter { (cat, q) -> stale(RecCandidate.categorySourceKey(cat, q)) }
+            if (seedsToFetch.isEmpty() && artistsToFetch.isEmpty() && searchesToFetch.isEmpty()) return@withContext
 
             lastNetworkAt = now
             _state.update { it.copy(isRefreshing = true) }
@@ -133,27 +177,35 @@ class RecommendationRepository @Inject constructor(
                 } ?: continue
                 if (budget <= 0) break
                 budget--
-                fetched[seed.songKey] = radioFor(videoId, seed.songKey)
+                fetched[seed.songKey] = radioFor(videoId, seed.songKey, seed.category)
+            }
+            for ((cat, query) in searchesToFetch) {
+                if (budget <= 0) break
+                budget--
+                val key = RecCandidate.categorySourceKey(cat, query)
+                fetched[key] = categorySongs(cat, query, key)
             }
             for (artist in artistsToFetch) {
                 if (budget <= 0) break
                 budget--
                 val key = RecCandidate.artistSourceKey(artist)
-                fetched[key] = topSongsFor(artist, key)
+                fetched[key] = topSongsFor(artist, key, profile.categoryOfArtist(artist))
             }
 
-            // Keep only sources that still matter to the current taste; replace refreshed ones
-            val activeKeys = profile.seeds.map { it.songKey }.toSet() +
+            // Keep recent sources (older rounds still add variety); replace refreshed ones
+            val activeKeys = plan.all.map { it.songKey }.toSet() +
                 profile.topArtists.take(MAX_ARTISTS).map { RecCandidate.artistSourceKey(it) }
-            val kept = cache.candidates.filter { it.sourceKey in activeKeys && it.sourceKey !in fetched.keys }
-            cache = Cache(
-                candidates = (kept + fetched.values.flatten()).take(MAX_POOL),
-                fetchedAt = cache.fetchedAt.filterKeys { it in activeKeys } + fetched.keys.associateWith { now }
+            val keep: (String) -> Boolean = { key -> key in activeKeys || now - (cache.fetchedAt[key] ?: 0L) < RETAIN_MS }
+            val kept = cache.candidates.filter { keep(it.sourceKey) && it.sourceKey !in fetched.keys }
+            cache = cache.copy(
+                candidates = (fetched.values.flatten() + kept).take(MAX_POOL),
+                fetchedAt = cache.fetchedAt.filterKeys(keep) + fetched.keys.associateWith { now }
             )
             runCatching { cacheFile.writeText(json.encodeToString(Cache.serializer(), cache)) }
 
             profile = buildProfile()
-            publish(profile)
+            plan = SeedPlan.of(profile, nowPlaying, cache.round)
+            publish(profile, plan)
             _state.update { it.copy(isRefreshing = false) }
         }
     }
@@ -174,35 +226,63 @@ class RecommendationRepository @Inject constructor(
         return TasteProfile.build(events, library, inPlaylists, now)
     }
 
-    private suspend fun publish(profile: TasteProfile) {
+    private suspend fun publish(profile: TasteProfile, plan: SeedPlan) {
         val library = repository.allTracks.first()
         val ownedKeys = library.mapTo(HashSet()) { RecKeys.songKey(it.title, it.artist) }
         val ownedVideoIds = library.mapNotNullTo(HashSet()) { ListenRules.videoIdFor(it.trackId, it.sourceUrl) }
+        val now = System.currentTimeMillis()
         val scored = RecommendationRanker.score(
             candidates = cache.candidates,
             profile = profile,
-            excludeSongKeys = ownedKeys + preferences.notInterestedKeys,
-            excludeVideoIds = ownedVideoIds
+            // Never suggest what you have, what you played, what's playing, or what you turned down
+            excludeSongKeys = ownedKeys + preferences.notInterestedKeys + listOfNotNull(nowPlaying?.songKey),
+            excludeVideoIds = ownedVideoIds + listOfNotNull(nowPlaying?.videoId),
+            shownBefore = cache.shown.filterValues { now - it < SHOWN_TTL_MS }.keys,
+            sourceCategories = plan.all.associate { it.songKey to it.category }
         )
-        val rows = if (profile.isColdStart) emptyList() else RecommendationRanker.buildRows(scored, profile)
-        _state.update { it.copy(rows = rows, isColdStart = profile.isColdStart, hasLoaded = true, topArtists = profile.topArtists) }
+        val rows = if (profile.isColdStart) emptyList() else RecommendationRanker.buildRows(scored, profile, plan)
+        _state.update {
+            it.copy(
+                rows = rows, isColdStart = profile.isColdStart, hasLoaded = true,
+                topArtists = profile.topArtists, categories = profile.categories
+            )
+        }
     }
 
-    private suspend fun radioFor(videoId: String, seedKey: String): List<RecCandidate> {
-        val radio = innerTube.songRadio(videoId)
+    /** Category of a suggestion: its own clear signs, else the category of the song it came from. */
+    private fun categoryName(title: String, artist: String, context: SongCategory?): String =
+        SongCategories.resolve(title, artist, context).name
+
+    private suspend fun radioFor(videoId: String, seedKey: String, seedCategory: SongCategory): List<RecCandidate> {
+        val radio = runCatching { innerTube.songRadio(videoId) }.getOrDefault(emptyList())
         if (radio.isNotEmpty()) {
             return radio.take(PER_SOURCE).mapIndexed { i, t ->
-                RecCandidate(t.videoId, t.title, t.artist, t.thumbnailUrl, t.durationMs, RecCandidate.RADIO, seedKey, i)
+                RecCandidate(t.videoId, t.title, t.artist, t.thumbnailUrl, t.durationMs, RecCandidate.RADIO, seedKey, i,
+                    categoryName(t.title, t.artist, seedCategory))
             }
         }
         // Fallback: YouTube's related videos (channel name as artist, title cleaned on display)
-        return youtube.relatedSongs(videoId, PER_SOURCE).mapIndexedNotNull { i, item ->
+        return runCatching { youtube.relatedSongs(videoId, PER_SOURCE) }.getOrDefault(emptyList()).mapIndexedNotNull { i, item ->
             val id = ListenRules.videoIdFor(item.id, item.sourceUrl) ?: return@mapIndexedNotNull null
-            RecCandidate(id, item.title, item.subtitle, item.coverUrl, item.durationMs, RecCandidate.RADIO, seedKey, i)
+            RecCandidate(id, item.title, item.subtitle, item.coverUrl, item.durationMs, RecCandidate.RADIO, seedKey, i,
+                categoryName(item.title, item.subtitle, seedCategory))
         }
     }
 
-    private suspend fun topSongsFor(artist: String, sourceKey: String): List<RecCandidate> {
+    /** Fresh songs of one category from a search ("new punjabi songs"); songs of other kinds are dropped. */
+    private suspend fun categorySongs(category: SongCategory, query: String, sourceKey: String): List<RecCandidate> {
+        val tracks = runCatching { youtube.searchMusicCatalog(query).tracks }.getOrDefault(emptyList())
+        return tracks.mapNotNull { item ->
+            val id = ListenRules.videoIdFor(item.id, item.sourceUrl) ?: return@mapNotNull null
+            val cat = categoryName(item.title, item.subtitle, category)
+            if (cat != category.name) return@mapNotNull null
+            Triple(id, item, cat)
+        }.take(PER_SOURCE).mapIndexed { i, (id, item, cat) ->
+            RecCandidate(id, item.title, item.subtitle, item.coverUrl, item.durationMs, RecCandidate.CATEGORY, sourceKey, i, cat)
+        }
+    }
+
+    private suspend fun topSongsFor(artist: String, sourceKey: String, artistCategory: SongCategory?): List<RecCandidate> {
         val artistKey = RecKeys.primaryArtistKey(artist)
         val tracks = runCatching { youtube.searchMusicCatalog(artist).tracks }.getOrDefault(emptyList())
         return tracks
@@ -210,7 +290,8 @@ class RecommendationRepository @Inject constructor(
             .take(PER_SOURCE)
             .mapIndexedNotNull { i, item ->
                 val id = ListenRules.videoIdFor(item.id, item.sourceUrl) ?: return@mapIndexedNotNull null
-                RecCandidate(id, item.title, item.subtitle, item.coverUrl, item.durationMs, RecCandidate.ARTIST, sourceKey, i)
+                RecCandidate(id, item.title, item.subtitle, item.coverUrl, item.durationMs, RecCandidate.ARTIST, sourceKey, i,
+                    categoryName(item.title, item.subtitle, artistCategory))
             }
     }
 
@@ -219,9 +300,13 @@ class RecommendationRepository @Inject constructor(
         const val CACHE_TTL_MS = 12L * 60 * 60 * 1000
         const val PROFILE_WINDOW_MS = 120L * 24 * 60 * 60 * 1000
         /** Max network requests per refresh (song radios + artist searches + id lookups). */
-        const val REQUEST_BUDGET = 8
+        const val REQUEST_BUDGET = 24
         const val MAX_ARTISTS = 3
-        const val PER_SOURCE = 25
-        const val MAX_POOL = 400
+        const val PER_SOURCE = 50
+        const val MAX_POOL = 2_000
+        /** Sources from earlier refreshes stay this long (more variety without new requests). */
+        const val RETAIN_MS = 3L * 24 * 60 * 60 * 1000
+        const val SHOWN_TTL_MS = 2L * 24 * 60 * 60 * 1000
+        const val MAX_SHOWN = 1_500
     }
 }

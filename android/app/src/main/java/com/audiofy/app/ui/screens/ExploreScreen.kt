@@ -1,5 +1,18 @@
 package com.audiofy.app.ui.screens
 
+import androidx.compose.foundation.layout.statusBarsPadding
+import com.audiofy.app.ui.components.formatTimeMs
+import com.audiofy.app.ui.components.LikeButton
+import com.audiofy.app.data.model.OnlineSearchItem
+import com.audiofy.app.data.stream.StreamTracks
+import com.audiofy.app.data.recs.FeedItem
+import com.audiofy.app.data.recs.ExploreFeed
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -105,6 +118,7 @@ import com.audiofy.app.ui.glass.SectionHeader
 import com.audiofy.app.ui.glass.glass
 import com.audiofy.app.ui.theme.Aqua
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreScreen(
     state: ExploreUiState,
@@ -119,7 +133,14 @@ fun ExploreScreen(
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
     recommendations: RecommendationsState = RecommendationsState(),
     heavyRotation: List<TrackEntity> = emptyList(),
-    onNotInterested: (ExploreTrackHighlight) -> Unit = {}
+    onNotInterested: (ExploreTrackHighlight) -> Unit = {},
+    feed: ExploreFeed = ExploreFeed(),
+    onLoadMore: () -> Unit = {},
+    onRefresh: () -> Unit = { onLoadExplore(true) },
+    onStreamTrack: (TrackEntity) -> Unit = {},
+    onDownloadTrack: (TrackEntity) -> Unit = {},
+    onOpenOnlineCollection: (OnlineSearchItem) -> Unit = {},
+    songActions: SongActions? = null
 ) {
     // Fully personalised once there is enough listening; charts only as the cold-start fallback
     val personalised = !recommendations.isColdStart && recommendations.rows.isNotEmpty()
@@ -130,7 +151,33 @@ fun ExploreScreen(
         onLoadExplore(false)
     }
 
+    // Pull down to refresh: new recommendations and a new endless feed
+    val pullState = rememberPullToRefreshState()
+    if (pullState.isRefreshing) {
+        LaunchedEffect(Unit) { onRefresh() }
+    }
+    val refreshing = feed.isRefreshing
+    LaunchedEffect(refreshing) {
+        if (refreshing) pullState.startRefresh() else pullState.endRefresh()
+    }
+
+    // Endless: load the next page when the list gets within a few rows of the end
+    val listState = rememberLazyListState()
+    val nearEnd by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - LOAD_MORE_WITHIN
+        }
+    }
+    LaunchedEffect(nearEnd, feed.items.size, refreshing) {
+        if (nearEnd && !refreshing) onLoadMore()
+    }
+    val ownedIds = remember(downloadedTracks) { downloadedTracks.mapTo(HashSet()) { it.trackId } }
+
+    Box(Modifier.fillMaxSize().nestedScroll(pullState.nestedScrollConnection)) {
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
@@ -159,8 +206,12 @@ fun ExploreScreen(
                     ExploreHighlightCarousel(
                         title = row.title,
                         subtitle = row.subtitle,
-                        icon = if (row.id == "made_for_you") Icons.Rounded.WaterDrop else Icons.Rounded.Waves,
-                        items = row.items.map { it.toHighlight(badgeFor(row.id)) },
+                        icon = when {
+                            row.id.startsWith("now_") -> Icons.Rounded.GraphicEq
+                            row.id.startsWith("cat_") || row.id.startsWith("more_cat_") -> Icons.Rounded.WaterDrop
+                            else -> Icons.Rounded.Waves
+                        },
+                        items = row.items.map { it.toHighlight(row.badge.ifBlank { badgeFor(row.id) }) },
                         isLoading = false,
                         downloadedBySpotifyId = downloadedBySpotifyId,
                         downloadedTracks = downloadedTracks,
@@ -169,7 +220,8 @@ fun ExploreScreen(
                         onPreviewTrack = onPreviewTrack,
                         onDownloadHighlight = onDownloadExploreHighlight,
                         onPlayTrack = onPlayTrack,
-                        onNotInterested = onNotInterested
+                        onNotInterested = onNotInterested,
+                        songActions = songActions
                     )
                 }
             }
@@ -338,6 +390,142 @@ fun ExploreScreen(
                 )
             }
         } // showCharts
+
+        // ---- Endless feed: related songs and playlists, forever ----
+        feed.items.forEach { entry ->
+            when (entry) {
+                is FeedItem.Header -> item(key = entry.key, contentType = "feed_header") {
+                    SectionHeader(title = entry.title, icon = Icons.Rounded.Waves, subtitle = entry.subtitle)
+                }
+                is FeedItem.Song -> item(key = entry.key, contentType = "feed_song") {
+                    val track = entry.track
+                    val downloadedId = StreamTracks.downloadedIdFor(track.trackId)
+                    FeedSongRow(
+                        track = track,
+                        isDownloaded = downloadedId in ownedIds,
+                        isQueued = StreamTracks.requestIdFor(track.trackId) in activeSpotifyIds || downloadedId in activeSpotifyIds,
+                        isLiked = songActions?.isLiked?.invoke(track) == true,
+                        onClick = { onStreamTrack(track) },
+                        onToggleLike = songActions?.let { a -> { a.onToggleLike(track) } },
+                        onAddToPlaylist = songActions?.let { a -> { a.onAddToPlaylist(track) } },
+                        onDownload = { onDownloadTrack(track) }
+                    )
+                }
+                is FeedItem.Collections -> item(key = entry.key, contentType = "feed_collections") {
+                    FeedCollectionsRow(entry, onOpen = onOpenOnlineCollection)
+                }
+            }
+        }
+        item(key = "feed_footer", contentType = "feed_footer") {
+            Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                if (feed.isLoadingMore || feed.isRefreshing) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(color = palette.accentGlow, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Finding more songs…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else {
+                    GlassPill(text = "Show more", onClick = onLoadMore, icon = Icons.Rounded.Refresh, height = 40.dp)
+                }
+            }
+        }
+    }
+    // Only while pulling or refreshing (at rest it would peek out above the list)
+    if (pullState.progress > 0f || pullState.isRefreshing) {
+        PullToRefreshContainer(
+            state = pullState,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+            containerColor = palette.surfaceElevated,
+            contentColor = palette.accentGlow
+        )
+    }
+    } // Box
+}
+
+private const val LOAD_MORE_WITHIN = 6
+
+/** A song in the endless feed: tap to stream; heart, add to playlist and download are optional. */
+@Composable
+private fun FeedSongRow(
+    track: TrackEntity,
+    isDownloaded: Boolean,
+    isQueued: Boolean,
+    isLiked: Boolean,
+    onClick: () -> Unit,
+    onToggleLike: (() -> Unit)?,
+    onAddToPlaylist: (() -> Unit)?,
+    onDownload: () -> Unit
+) {
+    val palette = Aqua
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(start = 18.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ArtworkImage(
+            uri = track.artworkUri,
+            contentDescription = track.title,
+            modifier = Modifier.size(50.dp),
+            cornerRadius = 10.dp
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(track.title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val dur = if (track.durationMs > 0) "  •  ${formatTimeMs(track.durationMs)}" else ""
+            Text("${track.artist}$dur", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (onToggleLike != null) LikeButton(isLiked, onToggleLike, size = 22.dp)
+        if (onAddToPlaylist != null) {
+            IconButton(onClick = onAddToPlaylist) {
+                Icon(Icons.Rounded.PlaylistAdd, contentDescription = "Add to playlist", tint = palette.textPrimary)
+            }
+        }
+        when {
+            isDownloaded -> Icon(
+                Icons.Rounded.CheckCircle,
+                contentDescription = "Downloaded",
+                tint = palette.accentSoft,
+                modifier = Modifier.padding(12.dp).size(22.dp)
+            )
+            isQueued -> CircularProgressIndicator(
+                color = palette.accentGlow,
+                modifier = Modifier.padding(12.dp).size(20.dp),
+                strokeWidth = 2.dp
+            )
+            else -> IconButton(onClick = onDownload) {
+                Icon(Icons.Rounded.Download, contentDescription = "Download", tint = palette.accentSoft)
+            }
+        }
+    }
+}
+
+/** Playlists and albums in the endless feed; tapping opens the tracklist (stream or import). */
+@Composable
+private fun FeedCollectionsRow(row: FeedItem.Collections, onOpen: (OnlineSearchItem) -> Unit) {
+    Column {
+        SectionHeader(title = row.title, icon = Icons.Rounded.Explore, subtitle = row.subtitle)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            items(row.items, key = { it.sourceUrl }) { pl ->
+                Column(Modifier.width(140.dp)) {
+                    ArtTile(
+                        artUri = pl.coverUrl.ifBlank { null },
+                        contentDescription = pl.title,
+                        modifier = Modifier.size(140.dp),
+                        corner = 20.dp,
+                        seed = pl.sourceUrl.hashCode(),
+                        onClick = { onOpen(pl) }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(pl.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(pl.subtitle, style = MaterialTheme.typography.bodySmall, color = Aqua.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 
@@ -473,7 +661,10 @@ fun CollectionPreviewBottomSheet(
     onDismiss: () -> Unit,
     onImportAll: (SpotifyMetadata) -> Unit,
     onPreviewTrack: (SpotifyTrackMeta, String) -> Unit,
-    onDownloadSingleTrack: (SpotifyTrackMeta, String) -> Unit
+    onDownloadSingleTrack: (SpotifyTrackMeta, String) -> Unit,
+    /** Streams the whole list in order, starting at a position (no download needed). */
+    onPlayAll: ((SpotifyMetadata, Int) -> Unit)? = null,
+    onAddTrackToPlaylist: ((SpotifyTrackMeta, SpotifyMetadata) -> Unit)? = null
 ) {
     if (previewState is SpotifyPreviewState.Idle) return
 
@@ -560,6 +751,19 @@ fun CollectionPreviewBottomSheet(
                         }
                     }
 
+                    if (onPlayAll != null && meta.tracks.isNotEmpty()) {
+                        Button(
+                            onClick = { onPlayAll(meta, 0) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, null, tint = OnAccent)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Play without downloading", color = OnAccent, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+
                     Button(
                         onClick = {
                             val chosen = meta.tracks.filter { it.index in selectedIndices }
@@ -595,7 +799,10 @@ fun CollectionPreviewBottomSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onPreviewTrack(track, meta.title) }
+                                    .clickable {
+                                        if (onPlayAll != null) onPlayAll(meta, meta.tracks.indexOf(track).coerceAtLeast(0))
+                                        else onPreviewTrack(track, meta.title)
+                                    }
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -628,8 +835,14 @@ fun CollectionPreviewBottomSheet(
                                     Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("${track.artist} • ${track.durationStr}", style = MaterialTheme.typography.bodySmall, maxLines = 1)
                                 }
-                                IconButton(onClick = { onPreviewTrack(track, meta.title) }) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Preview track", tint = PurpleGlow)
+                                if (onAddTrackToPlaylist != null) {
+                                    IconButton(onClick = { onAddTrackToPlaylist(track, meta) }) {
+                                        Icon(Icons.Rounded.PlaylistAdd, contentDescription = "Add to playlist", tint = PurpleGlow)
+                                    }
+                                } else {
+                                    IconButton(onClick = { onPreviewTrack(track, meta.title) }) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play track", tint = PurpleGlow)
+                                    }
                                 }
                                 IconButton(onClick = { onDownloadSingleTrack(track, meta.title) }) {
                                     Icon(Icons.Rounded.Download, contentDescription = "Download track", tint = PurpleSoft)
@@ -659,7 +872,8 @@ private fun ExploreHighlightCarousel(
     onDownloadHighlight: (ExploreTrackHighlight) -> Unit,
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
     onNotInterested: ((ExploreTrackHighlight) -> Unit)? = null,
-    icon: ImageVector = Icons.Rounded.Waves
+    icon: ImageVector = Icons.Rounded.Waves,
+    songActions: SongActions? = null
 ) {
     var menuForId by remember { mutableStateOf<String?>(null) }
     val palette = Aqua
@@ -704,7 +918,10 @@ private fun ExploreHighlightCarousel(
                             )
                         }
                     }
-                    val longPress: (() -> Unit)? = if (onNotInterested != null && localMatch == null) {
+                    val asTrack = localMatch ?: StreamTracks.build(
+                        song.id, song.title, song.artist, "", song.coverUrl, song.durationMs, song.sourceUrl
+                    )
+                    val longPress: (() -> Unit)? = if ((onNotInterested != null && localMatch == null) || songActions != null) {
                         { menuForId = song.id }
                     } else null
                     Box {
@@ -743,20 +960,32 @@ private fun ExploreHighlightCarousel(
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            Column(Modifier.padding(horizontal = if (framed) 4.dp else 2.dp)) {
-                                Text(
-                                    text = if (song.rank > 0 && title.startsWith("Most Played")) "#${song.rank} ${song.title}" else song.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = song.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            Row(
+                                modifier = Modifier.padding(horizontal = if (framed) 4.dp else 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (song.rank > 0 && title.startsWith("Most Played")) "#${song.rank} ${song.title}" else song.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = song.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (songActions != null) {
+                                    LikeButton(
+                                        liked = songActions.isLiked(asTrack),
+                                        onToggle = { songActions.onToggleLike(asTrack) },
+                                        size = 18.dp
+                                    )
+                                }
                             }
                             if (framed) Spacer(Modifier.height(4.dp))
                         }
@@ -765,7 +994,17 @@ private fun ExploreHighlightCarousel(
                             onDismissRequest = { menuForId = null },
                             modifier = Modifier.background(palette.surfaceElevated)
                         ) {
-                            DropdownMenuItem(
+                            if (songActions != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Add to playlist", color = palette.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, contentDescription = null, tint = palette.textSecondary) },
+                                    onClick = {
+                                        menuForId = null
+                                        songActions.onAddToPlaylist(asTrack)
+                                    }
+                                )
+                            }
+                            if (onNotInterested != null && localMatch == null) DropdownMenuItem(
                                 text = { Text("Not interested", color = palette.textPrimary) },
                                 leadingIcon = { Icon(Icons.Rounded.Block, contentDescription = null, tint = palette.textSecondary) },
                                 onClick = {

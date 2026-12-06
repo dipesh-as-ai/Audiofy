@@ -128,8 +128,8 @@ class AudiofyPreferences @Inject constructor(
         private const val KEY_UPDATE_CHECKED_AT = "update_checked_at"
         private const val KEY_UPDATE_DISMISSED = "update_dismissed_version"
         private const val KEY_REDUCE_EFFECTS = "reduce_effects"
-        /** 2.0: Aqua Glass (light). Stored 1.x ids are mapped by AudiofyPalettes.migrateId. */
-        const val DEFAULT_THEME = "aqua_light"
+        /** 2.1: calm Purple glass. Older stored ids are mapped by AudiofyPalettes.migrateId. */
+        const val DEFAULT_THEME = "glass_purple"
         private const val LEGACY_KEY_CLIENT_ID = "spotify_client_id"
         private const val LEGACY_KEY_CLIENT_SECRET = "spotify_client_secret"
     }

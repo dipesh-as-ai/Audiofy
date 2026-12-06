@@ -6,7 +6,9 @@ import kotlinx.serialization.Serializable
 enum class TrackSource {
     LOCAL_STORAGE,
     SPOTIFY_IMPORT,
-    YOUTUBE_IMPORT
+    YOUTUBE_IMPORT,
+    /** Plays from the internet, not downloaded (lives only in playlists / the queue). */
+    STREAM
 }
 
 enum class PlaylistSource {
