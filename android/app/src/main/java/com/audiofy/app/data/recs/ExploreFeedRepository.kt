@@ -340,8 +340,8 @@ object ExploreFeedPicker {
             val songKey = RecKeys.songKey(c.title, c.artist)
             if (c.videoId in shownVideos || songKey in shownSongs) continue
             if (c.videoId in owned.videoIds || songKey in owned.songKeys || songKey in notInterested) continue
-            // Slowed / reverb / sped-up re-uploads only belong in the player's "Other versions"
-            if (SongVariants.isReupload(c.title, c.artist)) continue
+            // Re-uploads, karaoke, loops, compilations…: never in the feed (re-uploads live in "Other versions")
+            if (SongQuality.isJunk(c)) continue
             val titles = SongVariants.titleKeys(c.title)
             if (titles.any { it in shownTitles || it in seenTitles }) continue
             if (category != null && SongCategories.resolve(c.title, c.artist, category) != category) continue

@@ -3,6 +3,8 @@ package com.audiofy.app.data.search
 import com.audiofy.app.data.finder.SongVariants
 import com.audiofy.app.data.model.OnlineSearchItem
 import com.audiofy.app.data.recs.RecKeys
+import com.audiofy.app.data.recs.SongCategories
+import com.audiofy.app.data.recs.SongQuality
 
 /** What search knows about you: favourite artists, whose songs you pick, what you own and searched. */
 data class SearchProfile(
@@ -15,7 +17,9 @@ data class SearchProfile(
     /** Your recent searches, newest first. */
     val recentSearches: List<String> = emptyList(),
     /** Artist and song names in your library, for suggestions. */
-    val libraryNames: List<String> = emptyList()
+    val libraryNames: List<String> = emptyList(),
+    /** Languages you listen to or picked (Hindi, Punjabi …): results in them rank a little higher. */
+    val languages: Set<com.audiofy.app.data.recs.SongCategory> = emptySet()
 )
 
 /**
@@ -43,6 +47,9 @@ object SearchRanker {
     private const val OWNED = 15
     private const val PAST_SEARCH = 12
     private const val REUPLOAD = -30
+    private const val JUNK = -40
+    private const val SHORT = -40
+    private const val YOUR_LANGUAGE = 8
     /** Irrelevant results are only dropped when at least this many relevant ones remain. */
     private const val MIN_GOOD = 5
 
@@ -92,6 +99,15 @@ object SearchRanker {
         if (matchesPastSearch(query, words, profile.recentSearches)) score += PAST_SEARCH
         if (penalizeReuploads && !SongVariants.queryWantsVariant(query) && SongVariants.isReupload(item.title, item.subtitle)) {
             score += REUPLOAD
+        }
+        if (item.isShort) score += SHORT
+        // Karaoke, loops, reactions, type beats…: sink unless that's what you typed
+        if (!SongQuality.queryWantsJunk(query) &&
+            SongQuality.junkReason(item.title, item.subtitle, item.durationMs, allowVersions = true) != null
+        ) score += JUNK
+        if (profile.languages.isNotEmpty()) {
+            val guess = SongCategories.classify(item.title, item.subtitle)
+            if (guess.strong && guess.category in profile.languages) score += YOUR_LANGUAGE
         }
         return Scored(item, relevance, score)
     }

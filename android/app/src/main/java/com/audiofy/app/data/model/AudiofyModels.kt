@@ -156,7 +156,18 @@ data class OnlineSearchItem(
     val durationMs: Long = 0L,
     val sourceUrl: String,
     val isSpotifyNative: Boolean = true,
-    val source: OnlineSearchSource = OnlineSearchSource.SPOTIFY_API
+    val source: OnlineSearchSource = OnlineSearchSource.SPOTIFY_API,
+    // Quality signals (recommendations and search use them to keep junk out); unknown by default
+    /** Views on YouTube, -1 when unknown. */
+    val viewCount: Long = -1L,
+    /** The channel has YouTube's verified badge. */
+    val verified: Boolean = false,
+    /** A YouTube Short. */
+    val isShort: Boolean = false,
+    /** Upload time (epoch ms), 0 when unknown. */
+    val uploadedAt: Long = 0L,
+    /** From YouTube Music's song catalog (official audio), not a user upload. */
+    val official: Boolean = false
 )
 
 @Immutable

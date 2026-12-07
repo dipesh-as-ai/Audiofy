@@ -28,7 +28,10 @@ internal fun OnlineSearchItem.toRadioCandidate(): RadioCandidate? {
     val id = YouTubeAudioResolver.extractVideoId(sourceUrl)
         ?: this.id.removePrefix("yt_").takeIf { it.length == 11 }
         ?: return null
-    return RadioCandidate(id, title, subtitle, coverUrl, durationMs)
+    return RadioCandidate(
+        id, title, subtitle, coverUrl, durationMs,
+        official = official, verified = verified, viewCount = viewCount, isShort = isShort, uploadedAt = uploadedAt
+    )
 }
 
 /**

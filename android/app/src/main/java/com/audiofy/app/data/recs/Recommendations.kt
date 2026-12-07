@@ -51,6 +51,27 @@ data class Seed(
     val lastPlayedAt: Long = 0L
 )
 
+/**
+ * What the user told us directly (2.4): liked songs, "Not interested", search picks and the taste
+ * picker. Listening history comes in separately.
+ */
+data class TasteSignals(
+    /** Track ids in Liked Songs. */
+    val likedTrackIds: Set<String> = emptySet(),
+    /** Song keys marked "Not interested" ("title|artist"). */
+    val notInterestedKeys: Set<String> = emptySet(),
+    /** Artist key → times a song of theirs was picked from search results. */
+    val searchPickedArtists: Map<String, Int> = emptyMap(),
+    /** Artists picked in the taste picker (display names). */
+    val chosenArtists: List<String> = emptyList(),
+    /** Languages picked in the taste picker. */
+    val chosenLanguages: Set<SongCategory> = emptySet(),
+    /** Genres and moods picked in the taste picker (Hip-Hop, Lo-fi …). */
+    val chosenGenres: List<ExploreCategory> = emptyList()
+) {
+    val isEmpty: Boolean get() = chosenArtists.isEmpty() && chosenLanguages.isEmpty() && chosenGenres.isEmpty()
+}
+
 data class TasteProfile(
     /** Artist key → affinity (can be negative for mostly-skipped artists). */
     val artistScores: Map<String, Double>,
@@ -72,11 +93,22 @@ data class TasteProfile(
     /** How much of the listening is Hindi, English, Phonk … */
     val categoryWeights: Map<SongCategory, Double> = emptyMap(),
     /** Artist key → the category most of their songs belong to. */
-    val artistCategories: Map<String, SongCategory> = emptyMap()
+    val artistCategories: Map<String, SongCategory> = emptyMap(),
+    /** Liked songs, strongest first ("Because you liked …"). */
+    val likedSeeds: List<Seed> = emptyList(),
+    /** Artists turned down again and again ("Not interested" 3+ times): never suggested. */
+    val avoidArtists: Set<String> = emptySet(),
+    /** Genres and moods picked in the taste picker: each gets its own row. */
+    val chosenGenres: List<ExploreCategory> = emptyList(),
+    /** Languages picked in the taste picker. */
+    val chosenLanguages: Set<SongCategory> = emptySet(),
+    /** The user picked a taste (so there's something to recommend from on day one). */
+    val hasExplicitTaste: Boolean = false
 ) {
     private val maxScore = artistScores.values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
 
-    val isColdStart: Boolean get() = signalCount < COLD_START_SIGNALS || seeds.isEmpty()
+    /** Nothing to go on yet: too little listening and no taste picked. */
+    val isColdStart: Boolean get() = (signalCount < COLD_START_SIGNALS || seeds.isEmpty()) && !hasExplicitTaste
 
     /** Display names of the favourite artists, best first. */
     val topArtists: List<String> =
@@ -117,6 +149,17 @@ data class TasteProfile(
         const val W_IN_USER_PLAYLIST = 0.8
         const val W_LEGACY_PLAY = 0.3
         const val W_LOCAL_FILE = 0.2
+        /** A liked song says more than any playlist. */
+        const val W_LIKED = 1.5
+        const val W_NOT_INTERESTED = -0.5
+        const val NOT_INTERESTED_AVOID = 3
+        const val W_SEARCH_PICK = 0.3
+        const val SEARCH_PICK_CAP = 1.0
+        /** Taste-picker artists start strong, then fade as real listening takes over. */
+        const val W_CHOSEN_ARTIST = 1.2
+        const val W_CHOSEN_LANGUAGE = 2.0
+        const val CHOSEN_FADE_SIGNALS = 40.0
+        const val CHOSEN_MIN_FADE = 0.25
         private const val LOCAL_CAP_PER_ARTIST = 1.0
         private const val MAX_SEEDS = 5
         private const val MAX_POOL_SEEDS = 40
@@ -133,7 +176,8 @@ data class TasteProfile(
             events: List<ListenEventEntity>,
             library: List<TrackEntity>,
             userPlaylistTrackIds: Collection<String>,
-            nowMs: Long
+            nowMs: Long,
+            extra: TasteSignals = TasteSignals()
         ): TasteProfile {
             val scores = HashMap<String, Double>()
             val names = HashMap<String, String>()
@@ -167,11 +211,14 @@ data class TasteProfile(
             }
 
             var signals = 0
+            val listenedTrackIds = HashSet<String>()
             // Newest first so display names and video ids come from the latest listen
             for (e in events.sortedByDescending { it.startedAt }) {
+                listenedTrackIds += e.trackId
                 val w = when {
                     e.completed -> W_COMPLETED
-                    e.skipped -> W_SKIP
+                    // Skipping a song you were only previewing says less than skipping one you chose
+                    e.skipped -> if (e.wasPreview) W_SKIP * 0.5 else W_SKIP
                     else -> W_PARTIAL
                 } * decay(e.startedAt, nowMs)
                 addArtist(e.artist, w)
@@ -189,8 +236,10 @@ data class TasteProfile(
             }
 
             val inUserPlaylists = userPlaylistTrackIds.toHashSet()
+            val likedSongs = LinkedHashMap<String, SongAcc>()
             for (t in library) {
-                val downloaded = t.source != TrackSource.LOCAL_STORAGE
+                // Streams saved by a like / playlist add are rows too, but not downloads
+                val downloaded = t.source != TrackSource.LOCAL_STORAGE && t.source != TrackSource.STREAM
                 if (downloaded) {
                     val w = W_DOWNLOADED * decay(t.dateAdded, nowMs)
                     addArtist(t.artist, w)
@@ -200,19 +249,38 @@ data class TasteProfile(
                     val key = RecKeys.primaryArtistKey(t.artist)
                     if (key.isNotEmpty()) localByArtist[key] = min(LOCAL_CAP_PER_ARTIST, (localByArtist[key] ?: 0.0) + W_LOCAL_FILE)
                 }
-                if (t.playCount > 0) {
-                    // Plays from before listening history existed (and on-device plays) still count
+                if (t.playCount > 0 && t.trackId !in listenedTrackIds) {
+                    // Plays from before listening history existed still count (once: not on top of listen events)
                     val w = W_LEGACY_PLAY * min(t.playCount, 10L) * decay(t.lastPlayedAt, nowMs)
                     addArtist(t.artist, w)
                     song(t.title, t.artist, ListenRules.videoIdFor(t.trackId, t.sourceUrl), t.durationMs).score += w
                     signals += min(t.playCount, 3L).toInt()
                 }
-                if (t.trackId in inUserPlaylists) {
+                if (t.trackId in extra.likedTrackIds) {
+                    addArtist(t.artist, W_LIKED)
+                    val s = song(t.title, t.artist, ListenRules.videoIdFor(t.trackId, t.sourceUrl), t.durationMs)
+                    s.score += W_LIKED
+                    likedSongs[RecKeys.songKey(t.title, t.artist)] = s
+                    signals++
+                } else if (t.trackId in inUserPlaylists) {
                     addArtist(t.artist, W_IN_USER_PLAYLIST)
                     song(t.title, t.artist, ListenRules.videoIdFor(t.trackId, t.sourceUrl), t.durationMs).score += W_IN_USER_PLAYLIST
                 }
             }
             localByArtist.forEach { (k, v) -> scores[k] = (scores[k] ?: 0.0) + v }
+
+            // Search picks: a little each, capped
+            extra.searchPickedArtists.forEach { (key, n) ->
+                if (key.isNotEmpty() && n > 0) scores[key] = (scores[key] ?: 0.0) + min(SEARCH_PICK_CAP, W_SEARCH_PICK * n)
+            }
+            // "Not interested" lowers the artist; turned down three times, the artist is avoided
+            val turnedDown = extra.notInterestedKeys.mapNotNull { it.substringAfter('|', "").takeIf { a -> a.isNotEmpty() } }
+                .groupingBy { it }.eachCount()
+            turnedDown.forEach { (key, n) -> scores[key] = (scores[key] ?: 0.0) + W_NOT_INTERESTED * n }
+            val avoidArtists = turnedDown.filterValues { it >= NOT_INTERESTED_AVOID }.keys
+            // The taste picker: strong on day one, fading as real listening grows
+            val fade = max(CHOSEN_MIN_FADE, 1.0 - signals / CHOSEN_FADE_SIGNALS)
+            extra.chosenArtists.forEach { addArtist(it, W_CHOSEN_ARTIST * fade) }
 
             val avoid = songs.filter { (_, s) -> s.completed == 0 && s.skips >= 2 }.keys
 
@@ -238,6 +306,7 @@ data class TasteProfile(
                 val w = if (guesses.getValue(key).strong || RecKeys.primaryArtistKey(s.artist) in artistCategories) s.score else s.score * 0.5
                 categoryWeights[c] = (categoryWeights[c] ?: 0.0) + w
             }
+            extra.chosenLanguages.forEach { c -> categoryWeights[c] = (categoryWeights[c] ?: 0.0) + W_CHOSEN_LANGUAGE * fade }
 
             fun seedOf(key: String, s: SongAcc) =
                 Seed(key, s.title, s.artist, s.videoId, s.durationMs, s.score, categoryOf(key, s), s.lastHeardAt)
@@ -261,10 +330,17 @@ data class TasteProfile(
                 .take(MAX_RECENT_SEEDS)
                 .map { (key, s) -> seedOf(key, s) }
 
+            val liked = likedSongs.entries.filter { it.key !in avoid }
+                .sortedByDescending { it.value.score }
+                .take(MAX_RECENT_SEEDS)
+                .map { (key, s) -> seedOf(key, s) }
+
             return TasteProfile(
                 artistScores = scores, artistNames = names, seeds = seeds, avoidSongKeys = avoid, signalCount = signals,
                 seedPool = pool, recentSeeds = recent, playedSongKeys = played, playedVideoIds = playedVideos,
-                categoryWeights = categoryWeights, artistCategories = artistCategories
+                categoryWeights = categoryWeights, artistCategories = artistCategories,
+                likedSeeds = liked, avoidArtists = avoidArtists, chosenGenres = extra.chosenGenres,
+                chosenLanguages = extra.chosenLanguages, hasExplicitTaste = !extra.isEmpty
             )
         }
     }
@@ -285,14 +361,28 @@ data class RecCandidate(
     /** Position in the source list (0 = most related). */
     val rank: Int,
     /** [SongCategory] name, decided when fetched (null in caches from before 2.1). */
-    val category: String? = null
+    val category: String? = null,
+    /** Quality signals (2.4; defaults for older caches): official audio / catalog song, verified channel, views. */
+    val official: Boolean = false,
+    val verified: Boolean = false,
+    val viewCount: Long = -1L,
+    /** Upload time (epoch ms), 0 when unknown; "New songs for you" uses it. */
+    val uploadedAt: Long = 0L
 ) {
     companion object {
         const val RADIO = "radio"
         const val ARTIST = "artist"
         const val CATEGORY = "category"
+        /** A search for one of the genres picked in the taste picker. */
+        const val GENRE = "genre"
+        /** A favourite artist's recent uploads ("New songs for you"). */
+        const val NEW = "new"
         fun artistSourceKey(artist: String) = "artist:" + RecKeys.primaryArtistKey(artist)
         fun categorySourceKey(category: SongCategory, query: String) = "cat:${category.name}:$query"
+        fun genreSourceKey(genre: ExploreCategory, query: String) = "genre:${genre.name}:$query"
+        fun genrePrefix(genre: ExploreCategory) = "genre:${genre.name}:"
+        fun newSourceKey(artist: String) = "new:" + RecKeys.primaryArtistKey(artist)
+        const val NEW_PREFIX = "new:"
     }
 }
 
@@ -304,9 +394,11 @@ data class SeedPlan(
     val nowPlaying: Seed?,
     val previous: Seed?,
     val favourite: Seed?,
-    val byCategory: Map<SongCategory, List<Seed>>
+    val byCategory: Map<SongCategory, List<Seed>>,
+    /** A liked song (a different one each refresh): "Because you liked …". */
+    val liked: Seed? = null
 ) {
-    val all: List<Seed> = (listOfNotNull(nowPlaying, previous, favourite) + byCategory.values.flatten()).distinctBy { it.songKey }
+    val all: List<Seed> = (listOfNotNull(nowPlaying, previous, liked, favourite) + byCategory.values.flatten()).distinctBy { it.songKey }
 
     companion object {
         const val PER_CATEGORY = 2
@@ -314,13 +406,15 @@ data class SeedPlan(
         fun of(profile: TasteProfile, nowPlaying: Seed?, round: Int): SeedPlan {
             val previous = profile.recentSeeds.firstOrNull { it.songKey != nowPlaying?.songKey }
             val favourite = profile.seeds.firstOrNull { it.songKey != nowPlaying?.songKey && it.songKey != previous?.songKey }
-            val taken = setOfNotNull(nowPlaying?.songKey, previous?.songKey, favourite?.songKey)
+            val liked = profile.likedSeeds.filter { it.songKey != nowPlaying?.songKey && it.songKey != previous?.songKey && it.songKey != favourite?.songKey }
+                .let { l -> if (l.isEmpty()) null else l[round.mod(l.size)] }
+            val taken = setOfNotNull(nowPlaying?.songKey, previous?.songKey, favourite?.songKey, liked?.songKey)
             val byCategory = profile.categories.associateWith { cat ->
                 val pool = profile.seedPool.filter { it.category == cat && it.songKey !in taken }
                 if (pool.isEmpty()) emptyList()
                 else List(minOf(PER_CATEGORY, pool.size)) { i -> pool[(round * PER_CATEGORY + i).mod(pool.size)] }.distinctBy { it.songKey }
             }
-            return SeedPlan(nowPlaying, previous, favourite, byCategory)
+            return SeedPlan(nowPlaying, previous, favourite, byCategory, liked)
         }
     }
 }
@@ -337,9 +431,16 @@ data class ScoredRec(
 data class RecRow(val id: String, val title: String, val subtitle: String, val items: List<ScoredRec>, val badge: String = "")
 
 object RecommendationRanker {
-    const val W_SEED = 0.45
+    const val W_SEED = 0.40
     const val W_AFFINITY = 0.35
-    const val W_NOVELTY = 0.20
+    /** How trustworthy the upload looks (official audio, label channel, views): keeps random uploads down. */
+    const val W_QUALITY = 0.15
+    const val W_NOVELTY = 0.10
+    /** New artists only get the novelty bonus when their upload looks legitimate. */
+    const val NOVELTY_MIN_QUALITY = 0.5
+    /** Songs in a language you don't listen to (when you clearly listen to others). */
+    const val OFF_LANGUAGE_PENALTY = 0.10
+    const val IN_TASTE_BONUS = 0.05
     private const val RANK_SPAN = 25.0
 
     /**
@@ -356,18 +457,21 @@ object RecommendationRanker {
         /** Source key → category, for candidates cached without one. */
         sourceCategories: Map<String, SongCategory> = emptyMap()
     ): List<ScoredRec> {
-        val seedWeight = (profile.seedPool + profile.seeds + profile.recentSeeds).associate { it.songKey to it.weight }
+        val seedWeight = (profile.seedPool + profile.seeds + profile.recentSeeds + profile.likedSeeds).associate { it.songKey to it.weight }
+        // Languages you clearly listen to (or picked): other languages sink a little
+        val yourLanguages = profile.categories.toSet() + profile.chosenLanguages
         val maxSeedWeight = seedWeight.values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
         return candidates
             .filter { it.videoId !in excludeVideoIds && it.videoId !in profile.playedVideoIds }
-            // Slowed / reverb / sped-up re-uploads are versions, not recommendations
-            .filterNot { SongVariants.isReupload(it.title, it.artist) }
+            // Re-uploads, karaoke, loops, compilations, reactions…: never recommended
+            .filterNot { SongQuality.isJunk(it) }
             .groupBy { RecKeys.songKey(it.title, it.artist) }
             .filterKeys { it !in excludeSongKeys && it !in profile.avoidSongKeys && it !in profile.playedSongKeys }
             .mapNotNull { (key, group) ->
                 val best = group.minBy { it.rank }
                 val affinity = profile.affinity(best.artist)
                 if (affinity <= -0.5) return@mapNotNull null // an artist the user keeps skipping
+                if (RecKeys.artistKeys(best.artist).any { it in profile.avoidArtists }) return@mapNotNull null
                 val category = group.firstNotNullOfOrNull { c -> c.category?.let { runCatching { SongCategory.valueOf(it) }.getOrNull() } }
                     ?: SongCategories.resolve(best.title, best.artist, sourceCategories[best.sourceKey] ?: profile.categoryOfArtist(best.artist))
                 val relevance = group.maxOf { c ->
@@ -375,14 +479,28 @@ object RecommendationRanker {
                     val strength = when (c.origin) {
                         RecCandidate.RADIO -> (seedWeight[c.sourceKey] ?: 0.0) / maxSeedWeight
                         RecCandidate.CATEGORY -> 0.6 * profile.categoryShare(category)
+                        RecCandidate.GENRE -> 0.6
+                        RecCandidate.NEW -> 0.5 + 0.5 * profile.affinity(c.artist).coerceAtLeast(0.0)
                         else -> profile.affinity(c.artist).coerceAtLeast(0.0)
                     }
                     position * (0.5 + 0.5 * strength)
                 }
                 val agreement = 0.15 * (group.map { it.sourceKey }.distinct().size - 1).coerceAtMost(2)
-                val novelty = if (profile.knowsArtist(best.artist)) 0.3 else 1.0
+                val quality = group.maxOf { SongQuality.qualityOf(it) }
+                // A new artist is only a plus when the upload looks legitimate (no random channels)
+                val novelty = when {
+                    profile.knowsArtist(best.artist) -> 0.3
+                    quality >= NOVELTY_MIN_QUALITY -> 1.0
+                    else -> 0.0
+                }
+                val fit = when {
+                    yourLanguages.isEmpty() || category == SongCategory.OTHER -> 0.0
+                    category in yourLanguages -> IN_TASTE_BONUS
+                    else -> -OFF_LANGUAGE_PENALTY
+                }
                 val seen = if (key in shownBefore) SHOWN_PENALTY else 0.0
-                val score = W_SEED * min(1.0, relevance + agreement) + W_AFFINITY * affinity + W_NOVELTY * novelty - seen
+                val score = W_SEED * min(1.0, relevance + agreement) + W_AFFINITY * affinity +
+                    W_QUALITY * quality + W_NOVELTY * novelty + fit - seen
                 ScoredRec(best, key, score, group.map { it.sourceKey }.toSet(), category)
             }
             .sortedByDescending { it.score }
@@ -436,15 +554,33 @@ object RecommendationRanker {
             )
         }
 
-        // 1. What's playing now, and the song before it
+        // 1. What's playing now, the song before it, and a liked song
         seedRow(plan.nowPlaying, "now", "Because you're listening to", "Similar")
         seedRow(plan.previous, "because", "Because you played", "Radio")
+        seedRow(plan.liked, "liked", "Because you liked", "Liked")
+
+        // 1b. Your favourite artists' latest songs, newest first
+        add(
+            id = NEW_FOR_YOU_ROW, title = "New songs for you", subtitle = "Latest from the artists you love", badge = "New",
+            items = scored.filter { r -> r.sourceKeys.any { it.startsWith(RecCandidate.NEW_PREFIX) } }
+                .sortedByDescending { it.candidate.uploadedAt },
+            perArtist = 2, limit = 20
+        )
 
         // 2. One row per category the user listens to
         profile.categories.forEach { cat ->
             add(
                 id = "cat_${cat.name}", title = "${cat.label} for you", subtitle = "New ${cat.label} songs picked from what you play",
                 badge = cat.label, items = scored.filter { it.category == cat }, perArtist = 2, limit = 30
+            )
+        }
+
+        // 2b. One row per genre picked in the taste picker (Hip-Hop, Lo-fi …)
+        profile.chosenGenres.forEach { g ->
+            val prefix = RecCandidate.genrePrefix(g)
+            add(
+                id = "genre_${g.name}", title = "${g.label} for you", subtitle = "${g.label} picked for your taste", badge = g.label,
+                items = scored.filter { r -> r.sourceKeys.any { it.startsWith(prefix) } }, perArtist = 2, limit = 30
             )
         }
 
@@ -474,5 +610,6 @@ object RecommendationRanker {
     }
 
     const val MIN_ROW = 3
+    const val NEW_FOR_YOU_ROW = "new_for_you"
     const val SHOWN_PENALTY = 1.0
 }

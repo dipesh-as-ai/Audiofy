@@ -24,6 +24,9 @@ Website: **https://dipesh-as-ai.github.io/Audiofy/** · All versions, release no
 
 ## Features
 
+- **Starts from your taste:** on first open, pick what you listen to (Bollywood, Punjabi, English, K-Pop, Hip-Hop, Lo-fi, Romance and more) and a few favourite artists. Home, Explore and Search use it from day one, then learn from what you play. Change it any time in Settings
+- **Home made for you:** your 6 most-played playlists on top (Liked Songs first), then *Made for you*, *New songs for you* from your favourite artists, and songs like the ones you played
+- **No slop:** karaoke, type beats, hour-long loops, jukeboxes, reactions, ringtones, Shorts and slowed/sped-up copies never show up in recommendations
 - **Stream any song:** play it right away without downloading. Heart it, add it to any playlist, or download it whenever you like
 - **Similar songs up next:** a song played on its own is followed by related songs, without end. Playlists still play in order
 - **Under the lyrics:** *Other versions* of the playing song (original, slowed, sped up, remix, live) and *Similar songs*: different songs only, never slowed or sped-up copies

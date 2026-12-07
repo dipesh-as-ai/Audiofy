@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -115,6 +116,11 @@ class RecommendationRepository @Inject constructor(
                     update(fetch = true, force = false)
                 }
         }
+        // A new taste from the picker (or Settings) changes everything: refetch right away
+        scope.launch {
+            preferences.taste.map { it.encode() }.distinctUntilChangedBy { it }.drop(1)
+                .collect { update(fetch = true, force = true, newRound = true) }
+        }
     }
 
     /** Pull-to-refresh / refresh button: refetch every source now. */
@@ -157,13 +163,26 @@ class RecommendationRepository @Inject constructor(
             }
 
             val stale: (String) -> Boolean = { key -> force || now - (cache.fetchedAt[key] ?: 0L) > CACHE_TTL_MS }
+            val taste = preferences.taste.value
             val seedsToFetch = plan.all.filter { stale(it.songKey) }
-            val artistsToFetch = profile.topArtists.take(MAX_ARTISTS).filter { stale(RecCandidate.artistSourceKey(it)) }
+            // Favourite artists, plus the ones picked in the taste picker
+            val wantedArtists = (profile.topArtists.take(MAX_ARTISTS) + taste.artists.take(MAX_ARTISTS))
+                .distinctBy { RecKeys.primaryArtistKey(it) }
+            val artistsToFetch = wantedArtists.filter { stale(RecCandidate.artistSourceKey(it)) }
+            // One search per picked genre, a different one each refresh ("hip hop hits", "rap songs" …)
+            val genresToFetch = profile.chosenGenres.take(MAX_GENRES).mapNotNull { g ->
+                g.songQueries.takeIf { it.isNotEmpty() }?.let { q -> g to q[cache.round.mod(q.size)] }
+            }.filter { (g, q) -> stale(RecCandidate.genreSourceKey(g, q)) }
+            // "New songs for you": the latest uploads of your top artists
+            val newArtists = (profile.topArtists + taste.artists).distinctBy { RecKeys.primaryArtistKey(it) }
+                .take(MAX_NEW_ARTISTS).filter { stale(RecCandidate.newSourceKey(it)) }
             // One search per category, a different one each refresh ("latest hindi songs", "drift phonk" …)
             val searchesToFetch = profile.categories.mapNotNull { cat ->
                 cat.searches.takeIf { it.isNotEmpty() }?.let { q -> cat to q[cache.round.mod(q.size)] }
             }.filter { (cat, q) -> stale(RecCandidate.categorySourceKey(cat, q)) }
-            if (seedsToFetch.isEmpty() && artistsToFetch.isEmpty() && searchesToFetch.isEmpty()) return@withContext
+            if (seedsToFetch.isEmpty() && artistsToFetch.isEmpty() && searchesToFetch.isEmpty() &&
+                genresToFetch.isEmpty() && newArtists.isEmpty()
+            ) return@withContext
 
             lastNetworkAt = now
             _state.update { it.copy(isRefreshing = true) }
@@ -191,10 +210,23 @@ class RecommendationRepository @Inject constructor(
                 val key = RecCandidate.artistSourceKey(artist)
                 fetched[key] = topSongsFor(artist, key, profile.categoryOfArtist(artist))
             }
+            for ((genre, query) in genresToFetch) {
+                if (budget <= 0) break
+                budget--
+                val key = RecCandidate.genreSourceKey(genre, query)
+                fetched[key] = genreSongs(query, key)
+            }
+            for (artist in newArtists) {
+                if (budget <= 0) break
+                budget--
+                val key = RecCandidate.newSourceKey(artist)
+                fetched[key] = newSongsBy(artist, key, profile.categoryOfArtist(artist), now)
+            }
 
             // Keep recent sources (older rounds still add variety); replace refreshed ones
             val activeKeys = plan.all.map { it.songKey }.toSet() +
-                profile.topArtists.take(MAX_ARTISTS).map { RecCandidate.artistSourceKey(it) }
+                wantedArtists.map { RecCandidate.artistSourceKey(it) } +
+                (profile.topArtists + taste.artists).take(MAX_NEW_ARTISTS).map { RecCandidate.newSourceKey(it) }
             val keep: (String) -> Boolean = { key -> key in activeKeys || now - (cache.fetchedAt[key] ?: 0L) < RETAIN_MS }
             val kept = cache.candidates.filter { keep(it.sourceKey) && it.sourceKey !in fetched.keys }
             cache = cache.copy(
@@ -223,7 +255,17 @@ class RecommendationRepository @Inject constructor(
         val events = repository.recentListens(now - PROFILE_WINDOW_MS)
         val library = repository.allTracks.first()
         val inPlaylists = runCatching { repository.userPlaylistTrackIds() }.getOrDefault(emptyList())
-        return TasteProfile.build(events, library, inPlaylists, now)
+        val liked = runCatching { repository.likedTracks.first() }.getOrDefault(emptyList())
+        val taste = preferences.taste.value
+        val signals = TasteSignals(
+            likedTrackIds = liked.mapTo(HashSet()) { it.trackId },
+            notInterestedKeys = preferences.notInterestedKeys,
+            searchPickedArtists = preferences.searchPickedArtists,
+            chosenArtists = taste.artists,
+            chosenLanguages = taste.languages,
+            chosenGenres = taste.genres
+        )
+        return TasteProfile.build(events, library, inPlaylists, now, signals)
     }
 
     private suspend fun publish(profile: TasteProfile, plan: SeedPlan) {
@@ -258,14 +300,13 @@ class RecommendationRepository @Inject constructor(
         if (radio.isNotEmpty()) {
             return radio.take(PER_SOURCE).mapIndexed { i, t ->
                 RecCandidate(t.videoId, t.title, t.artist, t.thumbnailUrl, t.durationMs, RecCandidate.RADIO, seedKey, i,
-                    categoryName(t.title, t.artist, seedCategory))
+                    categoryName(t.title, t.artist, seedCategory), official = t.official)
             }
         }
         // Fallback: YouTube's related videos (channel name as artist, title cleaned on display)
         return runCatching { youtube.relatedSongs(videoId, PER_SOURCE) }.getOrDefault(emptyList()).mapIndexedNotNull { i, item ->
             val id = ListenRules.videoIdFor(item.id, item.sourceUrl) ?: return@mapIndexedNotNull null
-            RecCandidate(id, item.title, item.subtitle, item.coverUrl, item.durationMs, RecCandidate.RADIO, seedKey, i,
-                categoryName(item.title, item.subtitle, seedCategory))
+            item.toRecCandidate(id, RecCandidate.RADIO, seedKey, i, categoryName(item.title, item.subtitle, seedCategory))
         }
     }
 
@@ -278,7 +319,7 @@ class RecommendationRepository @Inject constructor(
             if (cat != category.name) return@mapNotNull null
             Triple(id, item, cat)
         }.take(PER_SOURCE).mapIndexed { i, (id, item, cat) ->
-            RecCandidate(id, item.title, item.subtitle, item.coverUrl, item.durationMs, RecCandidate.CATEGORY, sourceKey, i, cat)
+            item.toRecCandidate(id, RecCandidate.CATEGORY, sourceKey, i, cat)
         }
     }
 
@@ -290,18 +331,47 @@ class RecommendationRepository @Inject constructor(
             .take(PER_SOURCE)
             .mapIndexedNotNull { i, item ->
                 val id = ListenRules.videoIdFor(item.id, item.sourceUrl) ?: return@mapIndexedNotNull null
-                RecCandidate(id, item.title, item.subtitle, item.coverUrl, item.durationMs, RecCandidate.ARTIST, sourceKey, i,
-                    categoryName(item.title, item.subtitle, artistCategory))
+                item.toRecCandidate(id, RecCandidate.ARTIST, sourceKey, i, categoryName(item.title, item.subtitle, artistCategory))
             }
     }
+
+    /** Songs for a genre picked in the taste picker (YouTube Music catalog songs, junk left out). */
+    private suspend fun genreSongs(query: String, sourceKey: String): List<RecCandidate> =
+        youtube.searchSongs(query, limit = PER_SOURCE)
+            .filter { SongQuality.junkReason(it.title, it.subtitle, it.durationMs, it.isShort) == null }
+            .mapIndexedNotNull { i, item ->
+                val id = ListenRules.videoIdFor(item.id, item.sourceUrl) ?: return@mapIndexedNotNull null
+                item.toRecCandidate(id, RecCandidate.GENRE, sourceKey, i, categoryName(item.title, item.subtitle, null))
+            }
+
+    /**
+     * An artist's recent uploads for "New songs for you": credited to that artist, uploaded in the
+     * last [NEW_SONG_WINDOW_MS], not junk, from a trustworthy-looking channel. Newest first.
+     */
+    private suspend fun newSongsBy(artist: String, sourceKey: String, artistCategory: SongCategory?, now: Long): List<RecCandidate> {
+        val items = youtube.searchSongs("$artist new song", limit = 20, videos = true)
+        return NewSongsPicker.pick(artist, items, now).mapIndexedNotNull { i, item ->
+            val id = ListenRules.videoIdFor(item.id, item.sourceUrl) ?: return@mapIndexedNotNull null
+            item.toRecCandidate(id, RecCandidate.NEW, sourceKey, i, categoryName(item.title, item.subtitle, artistCategory))
+        }
+    }
+
+    private fun com.audiofy.app.data.model.OnlineSearchItem.toRecCandidate(
+        videoId: String, origin: String, sourceKey: String, rank: Int, category: String
+    ) = RecCandidate(
+        videoId, title, subtitle, coverUrl, durationMs, origin, sourceKey, rank, category,
+        official = official, verified = verified, viewCount = viewCount, uploadedAt = uploadedAt
+    )
 
     private companion object {
         const val THROTTLE_MS = 90_000L
         const val CACHE_TTL_MS = 12L * 60 * 60 * 1000
         const val PROFILE_WINDOW_MS = 120L * 24 * 60 * 60 * 1000
         /** Max network requests per refresh (song radios + artist searches + id lookups). */
-        const val REQUEST_BUDGET = 24
+        const val REQUEST_BUDGET = 32
         const val MAX_ARTISTS = 3
+        const val MAX_GENRES = 3
+        const val MAX_NEW_ARTISTS = 6
         const val PER_SOURCE = 50
         const val MAX_POOL = 2_000
         /** Sources from earlier refreshes stay this long (more variety without new requests). */

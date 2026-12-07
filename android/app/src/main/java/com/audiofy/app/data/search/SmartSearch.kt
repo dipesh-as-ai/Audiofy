@@ -85,7 +85,13 @@ class SmartSearch @Inject constructor(
             val library = runCatching { repository.allTracks.first() }.getOrDefault(emptyList())
             val liked = runCatching { repository.likedTracks.first() }.getOrDefault(emptyList())
             val top = recommendations.state.value.topArtists
+            val taste = preferences.taste.value
             val favourites = HashMap<String, Double>()
+            // Artists picked in the taste picker count as favourites from day one
+            taste.artists.forEach { name ->
+                val key = RecKeys.primaryArtistKey(name)
+                if (key.isNotEmpty()) favourites[key] = maxOf(favourites[key] ?: 0.0, 0.8)
+            }
             top.forEachIndexed { i, name ->
                 val key = RecKeys.primaryArtistKey(name)
                 if (key.isNotEmpty()) favourites[key] = maxOf(favourites[key] ?: 0.0, 1.0 - 0.5 * i / top.size.coerceAtLeast(1))
@@ -99,6 +105,7 @@ class SmartSearch @Inject constructor(
                 pickedArtists = preferences.searchPickedArtists,
                 ownedSongKeys = (library + liked).mapTo(HashSet()) { RecKeys.songKey(it.title, it.artist) },
                 recentSearches = preferences.recentSearches,
+                languages = taste.languages + recommendations.state.value.categories,
                 libraryNames = (top + library.map { it.artist } + library.map { it.title })
                     .filter { it.isNotBlank() && !it.equals("<unknown>", ignoreCase = true) }
                     .distinct()
