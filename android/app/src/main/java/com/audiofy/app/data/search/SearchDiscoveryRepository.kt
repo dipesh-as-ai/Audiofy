@@ -10,10 +10,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -86,38 +82,21 @@ class SearchDiscoveryRepository @Inject constructor(
     /** Fetches photos the cache lacks (or has stale) for the artists shown now; call when Search opens. */
     fun refreshImages() {
         scope.launch {
-            val names = withTimeoutOrNull(10_000) { artistNames.first { it.isNotEmpty() } } ?: return@launch
-            fetchMissing(names.take(MAX_LOOKUPS))
-        }
-    }
-
-    /** Artist key → photo URL, for any artist whose photo is cached (the taste picker reads it). */
-    val artistImages: StateFlow<Map<String, String>> =
-        images.map { m -> m.filterValues { it.url.isNotBlank() }.mapValues { it.value.url } }
-            .stateIn(scope, SharingStarted.Eagerly, emptyMap())
-
-    /** Photos for these artists (the taste picker's grid), a few at a time; cached for 30 days. */
-    fun fetchImages(names: List<String>) {
-        scope.launch { fetchMissing(names) }
-    }
-
-    fun imageKey(name: String): String = key(name)
-
-    private suspend fun fetchMissing(names: List<String>) = mutex.withLock {
-        loadCache()
-        val now = System.currentTimeMillis()
-        val missing = names.distinctBy(::key)
-            .filter { name -> images.value[key(name)]?.let { now - it.fetchedAt > IMAGE_TTL_MS } ?: true }
-        if (missing.isEmpty()) return@withLock
-        // A few lookups at once: the picker's grid fills in quickly without flooding the network
-        missing.chunked(PARALLEL_LOOKUPS).forEach { batch ->
-            val found = coroutineScope {
-                batch.map { name -> async { key(name) to CachedImage(runCatching { innerTube.searchArtistImage(name) }.getOrNull().orEmpty(), now) } }
-                    .awaitAll()
+            mutex.withLock {
+                loadCache()
+                val names = withTimeoutOrNull(10_000) { artistNames.first { it.isNotEmpty() } } ?: return@withLock
+                val now = System.currentTimeMillis()
+                val missing = names
+                    .filter { name -> images.value[key(name)]?.let { now - it.fetchedAt > IMAGE_TTL_MS } ?: true }
+                    .take(MAX_LOOKUPS)
+                if (missing.isEmpty()) return@withLock
+                for (name in missing) {
+                    val url = runCatching { innerTube.searchArtistImage(name) }.getOrNull().orEmpty()
+                    images.value = images.value + (key(name) to CachedImage(url, now))
+                }
+                runCatching { cacheFile.writeText(json.encodeToString(ImageCache.serializer(), ImageCache(images.value))) }
             }
-            images.value = images.value + found
         }
-        runCatching { cacheFile.writeText(json.encodeToString(ImageCache.serializer(), ImageCache(images.value))) }
     }
 
     private fun loadCache() {
@@ -132,6 +111,5 @@ class SearchDiscoveryRepository @Inject constructor(
     companion object {
         const val IMAGE_TTL_MS = 30L * 24 * 60 * 60 * 1000
         const val MAX_LOOKUPS = PopularArtists.MAX
-        private const val PARALLEL_LOOKUPS = 6
     }
 }

@@ -7,7 +7,6 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.audiofy.app.data.search.SmartSearch
-import com.audiofy.app.data.taste.MusicTaste
 import com.audiofy.app.data.recs.CategoryFeedRepository
 import com.audiofy.app.data.recs.CategoryFeedState
 import com.audiofy.app.data.recs.ExploreCategory
@@ -1001,41 +1000,6 @@ class AudiofyViewModel @Inject constructor(
     fun selectExploreCategory(category: ExploreCategory) = categoryFeedRepository.select(category)
 
     fun syncExploreCategoryChips() = categoryFeedRepository.syncChips()
-
-    // ---- Taste picker (first open after 2.4, and Settings → Your music taste) ----
-    val tasteOnboardingDone: StateFlow<Boolean> = preferences.tasteOnboardingDone
-    val musicTaste: StateFlow<MusicTaste> = preferences.taste
-
-    /** Picker finished: remember the taste (recommendations refetch on their own) and stop asking. */
-    fun saveTaste(taste: MusicTaste) {
-        preferences.setTaste(taste)
-        preferences.markTasteOnboardingDone()
-        categoryFeedRepository.syncChips()
-        taste.exploreCategories.firstOrNull()?.let(categoryFeedRepository::prefetch)
-    }
-
-    /** Picker skipped: don't ask again (Settings still has it). */
-    fun skipTasteOnboarding() = preferences.markTasteOnboardingDone()
-
-    /** Settings → Your music taste: the same picker as an overlay. */
-    private val _showTasteEditor = MutableStateFlow(false)
-    val showTasteEditor: StateFlow<Boolean> = _showTasteEditor.asStateFlow()
-    fun openTasteEditor() { _showTasteEditor.value = true }
-    fun closeTasteEditor() { _showTasteEditor.value = false }
-
-    /** Artist photos for the picker's grid (shared 30-day cache with Search's Popular Artists). */
-    val artistImages: StateFlow<Map<String, String>> = searchDiscoveryRepository.artistImages
-    fun fetchArtistImages(names: List<String>) = searchDiscoveryRepository.fetchImages(names)
-    fun artistImageKey(name: String): String = searchDiscoveryRepository.imageKey(name)
-
-    /** Home before personal rows exist: songs from the first category you picked. */
-    fun prefetchHomeStarter() {
-        preferences.taste.value.exploreCategories.firstOrNull()?.let(categoryFeedRepository::prefetch)
-    }
-
-    /** Home's "Your playlists": Liked Songs, then the ones you play most (max 6). */
-    val homePlaylists: StateFlow<List<PlaylistWithCount>> = repository.homePlaylists
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun refreshExploreCategory() = categoryFeedRepository.refresh()
 

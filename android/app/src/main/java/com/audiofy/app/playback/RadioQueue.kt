@@ -5,7 +5,6 @@ import com.audiofy.app.data.importer.YouTubeAudioResolver
 import com.audiofy.app.data.local.AudiofyPreferences
 import com.audiofy.app.data.local.TrackEntity
 import com.audiofy.app.data.recs.RecKeys
-import com.audiofy.app.data.recs.SongQuality
 import com.audiofy.app.data.recs.RelatedSongs
 import com.audiofy.app.data.repository.AudiofyRepository
 import com.audiofy.app.data.stream.StreamTracks
@@ -27,15 +26,7 @@ data class RadioCandidate(
     val title: String,
     val artist: String,
     val thumbnailUrl: String = "",
-    val durationMs: Long = 0L,
-    /** Official audio / video or a catalog song (vs a user upload). */
-    val official: Boolean = false,
-    val verified: Boolean = false,
-    /** -1 when unknown. */
-    val viewCount: Long = -1L,
-    val isShort: Boolean = false,
-    /** Epoch ms, 0 when unknown. */
-    val uploadedAt: Long = 0L
+    val durationMs: Long = 0L
 )
 
 /**
@@ -131,8 +122,7 @@ object RadioPicker {
             if (out.size >= max) break
             val songKey = RecKeys.songKey(c.title, c.artist)
             if (c.videoId in queuedVideos || songKey in queuedSongs || songKey in notInterested) continue
-            // No karaoke, loops, compilations…; slowed / sped-up only if that's what you chose to play
-            if (SongQuality.isJunk(c, allowVersions = allowReuploads)) continue
+            if (!allowReuploads && SongVariants.isReupload(c.title, c.artist)) continue
             val artist = RecKeys.primaryArtistKey(c.artist)
             val n = perArtist[artist] ?: 0
             if (n >= PER_ARTIST) continue

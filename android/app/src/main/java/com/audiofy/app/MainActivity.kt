@@ -108,10 +108,6 @@ import com.audiofy.app.ui.theme.PurplePrimary
 import com.audiofy.app.ui.theme.TextMuted
 import com.audiofy.app.ui.theme.TextPrimary
 import com.audiofy.app.ui.viewmodel.AudiofyViewModel
-import com.audiofy.app.data.taste.MusicTaste
-import com.audiofy.app.data.taste.TasteOption
-import com.audiofy.app.ui.screens.TasteOnboardingScreen
-import com.audiofy.app.data.recs.NowPlayingRecsPicker
 import com.audiofy.app.ui.viewmodel.exploreCategoryRowId
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -131,24 +127,12 @@ class MainActivity : ComponentActivity() {
             val palette = AudiofyPalettes.byId(themeId)
             val reduceEffects by viewModel.reduceEffects.collectAsStateWithLifecycle()
             LaunchedEffect(palette) { applySystemBars(palette) }
-            val tasteOnboardingDone by viewModel.tasteOnboardingDone.collectAsStateWithLifecycle()
             AudiofyTheme(palette = palette, effects = rememberEffects(reduceEffects)) {
-                if (!tasteOnboardingDone) {
-                    // First open (new installs and updates alike): ask what they listen to, once.
-                    // The app (and its permission prompts) starts after this.
-                    TastePicker(
-                        viewModel = viewModel,
-                        fromSettings = false,
-                        onDone = viewModel::saveTaste,
-                        onClose = viewModel::skipTasteOnboarding
-                    )
-                } else {
-                    AudiofyRoot(
-                        viewModel = viewModel,
-                        pendingSharedUrl = pendingSharedSpotifyUrl.value,
-                        onConsumeSharedUrl = { pendingSharedSpotifyUrl.value = null }
-                    )
-                }
+                AudiofyRoot(
+                    viewModel = viewModel,
+                    pendingSharedUrl = pendingSharedSpotifyUrl.value,
+                    onConsumeSharedUrl = { pendingSharedSpotifyUrl.value = null }
+                )
             }
         }
     }
@@ -348,8 +332,6 @@ fun AudiofyRoot(
     val likedSongs by viewModel.likedSongs.collectAsStateWithLifecycle()
     val exploreFeed by viewModel.exploreFeed.collectAsStateWithLifecycle()
     val exploreCategories by viewModel.exploreCategories.collectAsStateWithLifecycle()
-    val homePlaylists by viewModel.homePlaylists.collectAsStateWithLifecycle()
-    val musicTaste by viewModel.musicTaste.collectAsStateWithLifecycle()
     val reduceEffectsSetting by viewModel.reduceEffects.collectAsStateWithLifecycle()
     val onlineSearchState by viewModel.onlineSearchState.collectAsStateWithLifecycle()
     val searchEngineMode by viewModel.searchEngineMode.collectAsStateWithLifecycle()
@@ -470,43 +452,34 @@ fun AudiofyRoot(
                 saveableStateHolder.SaveableStateProvider("${navState.selectedTab.name}:${activeDest.saveKey}") {
                     when (activeDest) {
                         is AppDestination.TabRoot -> when (activeDest.tab) {
-                            BottomTab.HOME -> {
-                                // First-day songs: the first category picked in the taste picker
-                                val starterCategory = musicTaste.exploreCategories.firstOrNull()
-                                val starterPage = starterCategory?.let { exploreCategories.pages[it] }
-                                HomeScreen(
-                                    hasStoragePermission = hasAudioPermission,
-                                    onRequestStoragePermission = {
-                                        permissionLauncher.launch(arrayOf(audioPermission))
-                                    },
-                                    isScanning = scanState.isScanning,
-                                    onRescanStorage = viewModel::rescanStorage,
-                                    homePlaylists = homePlaylists,
-                                    recentlyPlayed = recentlyPlayed,
-                                    activeDownloads = activeDownloads,
-                                    recommendations = recommendations,
-                                    starterTitle = starterCategory?.let { "Top ${it.label} songs" },
-                                    starterSongs = starterPage?.songs.orEmpty().take(15)
-                                        .map { NowPlayingRecsPicker.toHighlight(it, starterCategory?.label.orEmpty()) },
-                                    starterLoading = starterPage?.isLoading == true,
-                                    downloadedTracks = downloadedTracks,
-                                    downloadedBySpotifyId = downloadedBySpotifyId,
-                                    activeDownloadIds = activeDownloadIds,
-                                    onPlayTrack = viewModel::playTrack,
-                                    onPreviewTrack = viewModel::previewOnlineSong,
-                                    onDownloadHighlight = viewModel::downloadExploreHighlight,
-                                    onNotInterested = viewModel::notInterestedInRecommendation,
-                                    onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) },
-                                    onOpenDownloadsScreen = { navState.navigateInActiveTab(AppDestination.Downloads) },
-                                    onOpenSettings = { navState.navigateInActiveTab(AppDestination.Settings) },
-                                    songActions = songActions,
-                                    onViewAllRow = { row ->
-                                        viewModel.openExploreRow(row.id)
-                                        navState.navigateInActiveTab(AppDestination.ExploreRow(row.id, row.title))
-                                    },
-                                    onShown = viewModel::prefetchHomeStarter
-                                )
-                            }
+                            BottomTab.HOME -> HomeScreen(
+                                hasStoragePermission = hasAudioPermission,
+                                onRequestStoragePermission = {
+                                    permissionLauncher.launch(arrayOf(audioPermission))
+                                },
+                                isScanning = scanState.isScanning,
+                                onRescanStorage = viewModel::rescanStorage,
+                                downloadedTracks = downloadedTracks,
+                                recentlyPlayed = recentlyPlayed,
+                                importedPlaylists = importedPlaylists,
+                                allPlaylists = allPlaylists,
+                                albums = albums,
+                                activeDownloads = activeDownloads,
+                                currentPlayingTrackId = playbackState.currentTrack?.trackId,
+                                onPlayTrack = viewModel::playTrack,
+                                onPlayNext = viewModel::playNext,
+                                onAddToQueue = viewModel::addToQueue,
+                                onAddToPlaylist = { tracksForPlaylistDialog = listOf(it) },
+                                onDeleteTracks = viewModel::deleteTracks,
+                                onShareTrack = viewModel::shareTrack,
+                                onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) },
+                                onOpenAlbum = { navState.navigateInActiveTab(AppDestination.CollectionDetail("album", it, it)) },
+                                onOpenDownloadedTab = {
+                                    navState.navigateInActiveTab(AppDestination.CollectionDetail("downloads", "downloads", "Downloads"))
+                                },
+                                onOpenDownloadsScreen = { navState.navigateInActiveTab(AppDestination.Downloads) },
+                                onOpenSettings = { navState.navigateInActiveTab(AppDestination.Settings) }
+                            )
 
                             BottomTab.EXPLORE -> ExploreScreen(
                                 state = exploreState,
@@ -760,28 +733,11 @@ fun AudiofyRoot(
                             onOpenFeedback = { type -> feedbackRequest = type to 0 },
                             onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
                             onOpenLink = openLink,
-                            onBack = { navState.popCurrentScreen() },
-                            tasteSummary = tasteSummary(musicTaste),
-                            onEditTaste = viewModel::openTasteEditor
+                            onBack = { navState.popCurrentScreen() }
                         )
                     }
                 }
             }
-        }
-
-        // Settings → Your music taste
-        val showTasteEditor by viewModel.showTasteEditor.collectAsStateWithLifecycle()
-        if (showTasteEditor) {
-            BackHandler { viewModel.closeTasteEditor() }
-            TastePicker(
-                viewModel = viewModel,
-                fromSettings = true,
-                onDone = { taste ->
-                    viewModel.saveTaste(taste)
-                    viewModel.closeTasteEditor()
-                },
-                onClose = viewModel::closeTasteEditor
-            )
         }
 
         AnimatedVisibility(
@@ -954,33 +910,4 @@ fun AudiofyRoot(
             onCreateNew = { showCreatePlaylistDialog = true }
         )
     }
-}
-
-/** The taste picker wired to the ViewModel (first open, and Settings → Your music taste). */
-@Composable
-private fun TastePicker(
-    viewModel: AudiofyViewModel,
-    fromSettings: Boolean,
-    onDone: (MusicTaste) -> Unit,
-    onClose: () -> Unit
-) {
-    val taste by viewModel.musicTaste.collectAsStateWithLifecycle()
-    val images by viewModel.artistImages.collectAsStateWithLifecycle()
-    TasteOnboardingScreen(
-        initial = taste,
-        artistImages = images,
-        imageKey = viewModel::artistImageKey,
-        onNeedImages = viewModel::fetchArtistImages,
-        onDone = onDone,
-        onSkip = onClose,
-        fromSettings = fromSettings
-    )
-}
-
-/** Settings line for the taste picker: "Bollywood / Hindi, Hip-Hop / Rap · 3 artists". */
-private fun tasteSummary(taste: MusicTaste): String {
-    if (taste.isEmpty) return ""
-    val chips = TasteOption.entries.filter { it in taste.options }.joinToString(", ") { it.label }
-    val artists = taste.artists.size.takeIf { it > 0 }?.let { " · $it artist${if (it == 1) "" else "s"}" }.orEmpty()
-    return chips + artists
 }

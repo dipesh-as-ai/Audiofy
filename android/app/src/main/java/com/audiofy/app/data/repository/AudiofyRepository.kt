@@ -1,6 +1,5 @@
 package com.audiofy.app.data.repository
 
-import com.audiofy.app.data.home.HomePlaylists
 import com.audiofy.app.data.local.DownloadDao
 import com.audiofy.app.data.local.DownloadJobEntity
 import com.audiofy.app.data.local.ListenDao
@@ -39,10 +38,6 @@ class AudiofyRepository @Inject constructor(
 
     val allPlaylists: Flow<List<PlaylistWithCount>> = playlistDao.observePlaylistsWithCount()
     val importedPlaylists: Flow<List<PlaylistWithCount>> = playlistDao.observeImportedPlaylists()
-
-    /** Home's "Your playlists": Liked Songs, then the ones you play most recently and most (max 6). */
-    val homePlaylists: Flow<List<PlaylistWithCount>> = playlistDao.observePlaylistUsage()
-        .map { HomePlaylists.top(it, LIKED_SONGS) }
 
     val allDownloadJobs: Flow<List<DownloadJobEntity>> = downloadDao.observeAllJobs()
     val activeDownloadJobs: Flow<List<DownloadJobEntity>> = downloadDao.observeActiveJobs()

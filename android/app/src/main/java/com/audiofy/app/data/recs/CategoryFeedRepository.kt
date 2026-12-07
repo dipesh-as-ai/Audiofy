@@ -56,18 +56,13 @@ class CategoryFeedRepository @Inject constructor(
 
     /** Reorders the chips when your listening changes (cheap; call whenever Explore shows). */
     fun syncChips() {
-        val chips = ExploreCategory.ordered(recommendations.state.value.categories, preferences.taste.value.exploreCategories)
+        val chips = ExploreCategory.ordered(recommendations.state.value.categories)
         if (chips != _state.value.chips) _state.update { it.copy(chips = chips) }
     }
 
     fun select(category: ExploreCategory) {
         syncChips()
         _state.update { it.copy(selected = category) }
-        prefetch(category)
-    }
-
-    /** Loads a chip's page in the background (Home's first-day songs) without switching Explore to it. */
-    fun prefetch(category: ExploreCategory) {
         if (category == ExploreCategory.FOR_YOU) return
         val page = _state.value.pages[category]
         val stale = page == null || page.songs.isEmpty() || System.currentTimeMillis() - page.loadedAt > FRESH_MS
@@ -114,7 +109,7 @@ class CategoryFeedRepository @Inject constructor(
             category = category,
             resultsPerQuery = songLists.awaitAll(),
             notInterested = preferences.notInterestedKeys,
-            favouriteArtists = (preferences.taste.value.artists + recommendations.state.value.topArtists).distinct(),
+            favouriteArtists = recommendations.state.value.topArtists,
             max = MAX_SONGS
         )
         songs to collections.await()

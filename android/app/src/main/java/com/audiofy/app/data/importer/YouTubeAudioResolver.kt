@@ -399,7 +399,7 @@ class YouTubeAudioResolver @Inject constructor(
                     .filterIsInstance<StreamInfoItem>()
                     .filter { !videos || it.duration in 60..900 }
                     .take(limit)
-                    .map { mapStreamItemToSearchResult(it).copy(official = !videos) }
+                    .map(::mapStreamItemToSearchResult)
             }.getOrDefault(emptyList())
         }
 
@@ -423,8 +423,7 @@ class YouTubeAudioResolver @Inject constructor(
                 ext.initialPage.items
                     .filterIsInstance<StreamInfoItem>()
                     .take(15)
-                    // YouTube Music's "Songs" are catalog tracks, not user uploads
-                    .map { item -> mapStreamItemToSearchResult(item).copy(official = true) }
+                    .map { item -> mapStreamItemToSearchResult(item) }
             }.getOrDefault(emptyList())
         }
 
@@ -480,11 +479,7 @@ class YouTubeAudioResolver @Inject constructor(
             durationMs = (item.duration.coerceAtLeast(0L)) * 1000L,
             sourceUrl = normalizeVideoUrl(item.url),
             isSpotifyNative = false,
-            source = OnlineSearchSource.CATALOG_FALLBACK,
-            viewCount = runCatching { item.viewCount }.getOrDefault(-1L),
-            verified = runCatching { item.isUploaderVerified }.getOrDefault(false),
-            isShort = runCatching { item.isShortFormContent }.getOrDefault(false),
-            uploadedAt = runCatching { item.uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli() }.getOrNull() ?: 0L
+            source = OnlineSearchSource.CATALOG_FALLBACK
         )
     }
 
