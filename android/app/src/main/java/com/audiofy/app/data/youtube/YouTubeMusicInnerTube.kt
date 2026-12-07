@@ -67,6 +67,15 @@ class YouTubeMusicInnerTube @Inject constructor(
         return parseRadio(response).filter { it.videoId != videoId }
     }
 
+    /**
+     * YouTube Music's own type-ahead for a partial query ("peo" → "people", "people libianca" …),
+     * most popular first. Empty on failure.
+     */
+    fun searchSuggestions(input: String): List<String> {
+        val response = call("music/get_search_suggestions", buildJsonObject { put("input", input) }) ?: return emptyList()
+        return parseSuggestions(response)
+    }
+
     /** Photo of the best-matching artist on YouTube Music, sized for avatars; null when there is none. */
     fun searchArtistImage(name: String, sizePx: Int = 400): String? {
         val response = call(
@@ -120,6 +129,30 @@ class YouTubeMusicInnerTube @Inject constructor(
             }
             walk(root)
             return found
+        }
+
+        /**
+         * Query suggestions from a `music/get_search_suggestions` response, in order: each
+         * searchSuggestionRenderer's search query (else its text runs). Song / artist cards are ignored.
+         */
+        fun parseSuggestions(root: JsonElement): List<String> {
+            val out = mutableListOf<String>()
+            fun walk(e: JsonElement) {
+                when (e) {
+                    is JsonObject -> {
+                        (e["searchSuggestionRenderer"] as? JsonObject)?.let { r ->
+                            val query = ((r["navigationEndpoint"] as? JsonObject)?.get("searchEndpoint") as? JsonObject)?.str("query")
+                            (query ?: runsText(r["suggestion"])).trim().takeIf { it.isNotEmpty() }?.let(out::add)
+                            return
+                        }
+                        e.values.forEach(::walk)
+                    }
+                    is JsonArray -> e.forEach(::walk)
+                    else -> Unit
+                }
+            }
+            walk(root)
+            return out.distinctBy { it.lowercase() }
         }
 
         /** googleusercontent / ggpht thumbnails take their size from the URL suffix. */

@@ -1,0 +1,149 @@
+package com.audiofy.app.data.search
+
+import com.audiofy.app.data.finder.SongVariants
+import com.audiofy.app.data.model.OnlineSearchItem
+import com.audiofy.app.data.recs.RecKeys
+
+/** What search knows about you: favourite artists, whose songs you pick, what you own and searched. */
+data class SearchProfile(
+    /** Artist key → 0..1 (favourites from listening and likes). */
+    val favouriteArtists: Map<String, Double> = emptyMap(),
+    /** Artist key → times you picked their song from search results. */
+    val pickedArtists: Map<String, Int> = emptyMap(),
+    /** [RecKeys.songKey]s of songs in your library or liked. */
+    val ownedSongKeys: Set<String> = emptySet(),
+    /** Your recent searches, newest first. */
+    val recentSearches: List<String> = emptyList(),
+    /** Artist and song names in your library, for suggestions. */
+    val libraryNames: List<String> = emptyList()
+)
+
+/**
+ * Orders online search results for *you* (pure, unit-tested).
+ *
+ * 1. Relevance: every word typed must start a word of the title or artist ("peo" → "People");
+ *    results matching none of it ("Insane" for "peo") sink, and are dropped once enough good ones exist.
+ * 2. The completion YouTube Music (or your own history) suggests for a half-typed word gets a boost,
+ *    so the popular song beats a title that just happens to contain the fragment.
+ * 3. Your taste: favourite artists, artists you pick from results, songs you own, past searches.
+ * 4. Slowed / reverb / sped-up re-uploads sink unless you asked for them.
+ * YouTube's own order still counts, as a tie-breaker.
+ */
+object SearchRanker {
+    private const val EXACT = 40
+    private const val PREFIX = 25
+    private const val INSIDE = 5
+    private const val MISS = -60
+    private const val COMPLETION = 45
+    private const val PARTIAL_COMPLETION = 15
+    private const val POSITION_SPAN = 15
+    private const val FAVOURITE = 20
+    private const val PICKED_EACH = 4
+    private const val PICKED_MAX = 5
+    private const val OWNED = 15
+    private const val PAST_SEARCH = 12
+    private const val REUPLOAD = -30
+    /** Irrelevant results are only dropped when at least this many relevant ones remain. */
+    private const val MIN_GOOD = 5
+
+    data class Scored(val item: OnlineSearchItem, val relevance: Int, val score: Int)
+
+    fun rank(
+        query: String,
+        items: List<OnlineSearchItem>,
+        profile: SearchProfile = SearchProfile(),
+        completion: String? = null,
+        penalizeReuploads: Boolean = true
+    ): List<OnlineSearchItem> {
+        val scored = items.distinctBy { it.id }.mapIndexed { i, item -> score(query, item, i, profile, completion, penalizeReuploads) }
+        val good = scored.count { it.relevance > 0 }
+        val kept = if (good >= MIN_GOOD) scored.filter { it.relevance > 0 } else scored
+        return kept.sortedByDescending { it.score }.map { it.item }
+    }
+
+    fun score(
+        query: String,
+        item: OnlineSearchItem,
+        position: Int,
+        profile: SearchProfile,
+        completion: String?,
+        penalizeReuploads: Boolean
+    ): Scored {
+        val words = TextMatch.tokens(item.title) + TextMatch.tokens(item.subtitle)
+        val squashed = TextMatch.normalize(item.title + " " + item.subtitle).replace(" ", "")
+        val relevance = TextMatch.tokens(query).sumOf { matchScore(it, words, squashed) }
+
+        var score = relevance + (POSITION_SPAN - position).coerceAtLeast(0)
+
+        if (completion != null) {
+            val wanted = TextMatch.tokens(completion)
+            val hits = wanted.count { w -> words.any { it == w || it.startsWith(w) } }
+            score += when {
+                wanted.isNotEmpty() && hits == wanted.size -> COMPLETION
+                wanted.isNotEmpty() && hits * 2 >= wanted.size -> PARTIAL_COMPLETION
+                else -> 0
+            }
+        }
+
+        val artistKeys = RecKeys.artistKeys(item.subtitle)
+        score += ((artistKeys.maxOfOrNull { profile.favouriteArtists[it] ?: 0.0 } ?: 0.0) * FAVOURITE).toInt()
+        score += (artistKeys.maxOfOrNull { profile.pickedArtists[it] ?: 0 } ?: 0).coerceAtMost(PICKED_MAX) * PICKED_EACH
+        if (RecKeys.songKey(item.title, item.subtitle) in profile.ownedSongKeys) score += OWNED
+        if (matchesPastSearch(query, words, profile.recentSearches)) score += PAST_SEARCH
+        if (penalizeReuploads && !SongVariants.queryWantsVariant(query) && SongVariants.isReupload(item.title, item.subtitle)) {
+            score += REUPLOAD
+        }
+        return Scored(item, relevance, score)
+    }
+
+    private fun matchScore(token: String, words: List<String>, squashed: String): Int = when {
+        words.any { it == token } -> EXACT
+        words.any { it.startsWith(token) } -> PREFIX
+        squashed.contains(token) -> INSIDE
+        else -> MISS
+    }
+
+    /** A past search that extends what's typed now and fully matches this result. */
+    private fun matchesPastSearch(query: String, words: List<String>, recent: List<String>): Boolean {
+        val typed = TextMatch.normalize(query)
+        return recent.any { past ->
+            val p = TextMatch.normalize(past)
+            p.startsWith(typed) && TextMatch.tokens(p).all { t -> words.any { it == t || it.startsWith(t) } }
+        }
+    }
+
+    /**
+     * The search to run alongside a half-typed query: your own past search that extends it, else
+     * YouTube Music's top suggestion that extends it. Null when nothing extends the query.
+     */
+    fun completionFor(query: String, recent: List<String>, remote: List<String>): String? {
+        val typed = TextMatch.normalize(query)
+        if (typed.isEmpty()) return null
+        fun extends(s: String): Boolean {
+            val n = TextMatch.normalize(s)
+            return n != typed && n.startsWith(typed)
+        }
+        return recent.firstOrNull(::extends) ?: remote.firstOrNull(::extends)
+    }
+
+    /**
+     * Type-ahead list: your past searches first, then names from your library, then YouTube Music's
+     * suggestions. Never the query itself, no duplicates.
+     */
+    fun suggestions(query: String, profile: SearchProfile, remote: List<String>, limit: Int = 8): List<String> {
+        val typed = TextMatch.normalize(query)
+        if (typed.isEmpty()) return emptyList()
+        val typedTokens = TextMatch.tokens(query)
+        fun startsWords(s: String): Boolean {
+            val words = TextMatch.tokens(s)
+            return typedTokens.all { t -> words.any { it.startsWith(t) } }
+        }
+        val past = profile.recentSearches.filter { TextMatch.normalize(it).startsWith(typed) }.take(3)
+        val library = profile.libraryNames.filter(::startsWords).take(2)
+        return (past + library + remote)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && TextMatch.normalize(it) != typed }
+            .distinctBy { TextMatch.normalize(it) }
+            .take(limit)
+    }
+}

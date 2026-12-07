@@ -1,9 +1,11 @@
 package com.audiofy.app.playback
 
+import com.audiofy.app.data.finder.SongVariants
 import com.audiofy.app.data.importer.YouTubeAudioResolver
 import com.audiofy.app.data.local.AudiofyPreferences
 import com.audiofy.app.data.local.TrackEntity
 import com.audiofy.app.data.recs.RecKeys
+import com.audiofy.app.data.recs.RelatedSongs
 import com.audiofy.app.data.repository.AudiofyRepository
 import com.audiofy.app.data.stream.StreamTracks
 import com.audiofy.app.data.youtube.YouTubeMusicInnerTube
@@ -73,8 +75,10 @@ class RadioQueue @Inject constructor(
         val notInterested = preferences.notInterestedKeys
         for (seed in queue.asReversed().take(SEED_ATTEMPTS)) {
             val videoId = videoIdFor(seed) ?: continue
-            val candidates = candidatesFor(videoId)
-            val picked = RadioPicker.pick(candidates, queue, library, notInterested, BATCH)
+            val candidates = RelatedSongs.of(innerTube, youtube, videoId)
+            // Slowed / sped-up re-uploads only keep coming if that's what you chose to play
+            val allowReuploads = SongVariants.isReupload(seed.title, seed.artist)
+            val picked = RadioPicker.pick(candidates, queue, library, notInterested, BATCH, allowReuploads)
             if (picked.isNotEmpty()) return picked
         }
         return emptyList()
@@ -83,17 +87,6 @@ class RadioQueue @Inject constructor(
     private suspend fun videoIdFor(track: TrackEntity): String? =
         StreamTracks.videoIdOf(track.trackId, track.sourceUrl)
             ?: runCatching { youtube.findVideoId(track.artist, track.title, track.durationMs) }.getOrNull()
-
-    private suspend fun candidatesFor(videoId: String): List<RadioCandidate> {
-        val radio = runCatching { innerTube.songRadio(videoId) }.getOrDefault(emptyList())
-        if (radio.isNotEmpty()) {
-            return radio.map { RadioCandidate(it.videoId, it.title, it.artist, it.thumbnailUrl, it.durationMs) }
-        }
-        return runCatching { youtube.relatedSongs(videoId, 25) }.getOrDefault(emptyList()).mapNotNull { item ->
-            val id = YouTubeAudioResolver.extractVideoId(item.sourceUrl) ?: return@mapNotNull null
-            RadioCandidate(id, item.title, item.subtitle, item.coverUrl, item.durationMs)
-        }
-    }
 
     companion object {
         /** Fetch more when this many songs (or fewer) are left after the current one. */
@@ -112,7 +105,8 @@ object RadioPicker {
         queue: List<TrackEntity>,
         library: List<TrackEntity>,
         notInterested: Set<String>,
-        max: Int
+        max: Int,
+        allowReuploads: Boolean = false
     ): List<TrackEntity> {
         val queuedVideos = queue.mapNotNullTo(HashSet()) { StreamTracks.videoIdOf(it.trackId, it.sourceUrl) }
         val queuedSongs = queue.mapTo(HashSet()) { RecKeys.songKey(it.title, it.artist) }
@@ -128,6 +122,7 @@ object RadioPicker {
             if (out.size >= max) break
             val songKey = RecKeys.songKey(c.title, c.artist)
             if (c.videoId in queuedVideos || songKey in queuedSongs || songKey in notInterested) continue
+            if (!allowReuploads && SongVariants.isReupload(c.title, c.artist)) continue
             val artist = RecKeys.primaryArtistKey(c.artist)
             val n = perArtist[artist] ?: 0
             if (n >= PER_ARTIST) continue

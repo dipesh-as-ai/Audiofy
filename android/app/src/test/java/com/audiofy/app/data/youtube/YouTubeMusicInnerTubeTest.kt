@@ -86,4 +86,28 @@ class YouTubeMusicInnerTubeTest {
         assertEquals("https://yt3.ggpht.com/x=s400", YouTubeMusicInnerTube.resizeThumb("https://yt3.ggpht.com/x=s88-c-k-c0x00ffffff-no-rj", 400))
         assertEquals("https://i.ytimg.com/vi/a/hq.jpg", YouTubeMusicInnerTube.resizeThumb("https://i.ytimg.com/vi/a/hq.jpg", 400))
     }
+
+    @Test
+    fun `search suggestions come back in order, song cards ignored`() {
+        // Trimmed shape of a music/get_search_suggestions response for input "peo"
+        val root = Json.parseToJsonElement(
+            """
+            {"contents":[
+              {"searchSuggestionsSectionRenderer":{"contents":[
+                {"searchSuggestionRenderer":{"suggestion":{"runs":[{"text":"peo","bold":true},{"text":"ple"}]},
+                  "navigationEndpoint":{"searchEndpoint":{"query":"people"}}}},
+                {"searchSuggestionRenderer":{"suggestion":{"runs":[{"text":"peo","bold":true},{"text":"ple libianca"}]},
+                  "navigationEndpoint":{"searchEndpoint":{"query":"people libianca"}}}},
+                {"searchSuggestionRenderer":{"suggestion":{"runs":[{"text":"peo","bold":true},{"text":"ples"}]}}},
+                {"searchSuggestionRenderer":{"suggestion":{"runs":[{"text":"People"}]},
+                  "navigationEndpoint":{"searchEndpoint":{"query":"People"}}}}
+              ]}},
+              {"searchSuggestionsSectionRenderer":{"contents":[
+                {"musicResponsiveListItemRenderer":{"flexColumns":[{"text":{"runs":[{"text":"People"}]}}]}}
+              ]}}
+            ]}
+            """.trimIndent()
+        )
+        assertEquals(listOf("people", "people libianca", "peoples"), YouTubeMusicInnerTube.parseSuggestions(root))
+    }
 }

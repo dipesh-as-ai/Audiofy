@@ -2,6 +2,10 @@ package com.audiofy.app.ui.screens
 
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import com.audiofy.app.data.recs.RecRow
+import com.audiofy.app.data.recs.CategoryFeedState
+import com.audiofy.app.data.recs.ExploreCategory
+import com.audiofy.app.data.recs.NowPlayingRecsPicker
+import com.audiofy.app.playback.RadioCandidate
 import com.audiofy.app.data.recs.RowFeed
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.audiofy.app.ui.components.formatTimeMs
@@ -145,8 +149,15 @@ fun ExploreScreen(
     onOpenOnlineCollection: (OnlineSearchItem) -> Unit = {},
     songActions: SongActions? = null,
     /** "View all" on a row: endless songs like that row. */
-    onViewAllRow: ((RecRow) -> Unit)? = null
+    onViewAllRow: ((RecRow) -> Unit)? = null,
+    categoryFeed: CategoryFeedState = CategoryFeedState(),
+    onSelectCategory: (ExploreCategory) -> Unit = {},
+    onRefreshCategory: () -> Unit = {},
+    onSyncCategoryChips: () -> Unit = {},
+    onViewAllCategory: ((ExploreCategory) -> Unit)? = null
 ) {
+    val selectedCategory = categoryFeed.selected
+    val forYou = selectedCategory == ExploreCategory.FOR_YOU
     // Fully personalised once there is enough listening; charts only as the cold-start fallback
     val personalised = !recommendations.isColdStart && recommendations.rows.isNotEmpty()
     val showCharts = !personalised && !(recommendations.hasLoaded && !recommendations.isColdStart && recommendations.isRefreshing)
@@ -155,13 +166,15 @@ fun ExploreScreen(
     LaunchedEffect(Unit) {
         onLoadExplore(false)
     }
+    // Chips follow your listening: the languages you play come right after "For you"
+    LaunchedEffect(recommendations.categories) { onSyncCategoryChips() }
 
     // Pull down to refresh: new recommendations and a new endless feed
     val pullState = rememberPullToRefreshState()
     if (pullState.isRefreshing) {
-        LaunchedEffect(Unit) { onRefresh() }
+        LaunchedEffect(Unit) { if (forYou) onRefresh() else onRefreshCategory() }
     }
-    val refreshing = feed.isRefreshing
+    val refreshing = if (forYou) feed.isRefreshing else categoryFeed.page.isLoading
     LaunchedEffect(refreshing) {
         if (refreshing) pullState.startRefresh() else pullState.endRefresh()
     }
@@ -175,8 +188,8 @@ fun ExploreScreen(
             info.totalItemsCount > 0 && last >= info.totalItemsCount - LOAD_MORE_WITHIN
         }
     }
-    LaunchedEffect(nearEnd, feed.items.size, refreshing) {
-        if (nearEnd && !refreshing) onLoadMore()
+    LaunchedEffect(nearEnd, feed.items.size, refreshing, forYou) {
+        if (nearEnd && !refreshing && forYou) onLoadMore()
     }
     val ownedIds = remember(downloadedTracks) { downloadedTracks.mapTo(HashSet()) { it.trackId } }
 
@@ -205,6 +218,30 @@ fun ExploreScreen(
             }
         }
 
+        item(key = "category_chips") {
+            CategoryChips(chips = categoryFeed.chips, selected = selectedCategory, onSelect = onSelectCategory)
+        }
+
+        if (!forYou) {
+            categoryPage(
+                category = selectedCategory,
+                feed = categoryFeed,
+                downloadedTracks = downloadedTracks,
+                downloadedBySpotifyId = downloadedBySpotifyId,
+                activeSpotifyIds = activeSpotifyIds,
+                ownedIds = ownedIds,
+                onPreviewTrack = onPreviewTrack,
+                onDownloadHighlight = onDownloadExploreHighlight,
+                onPlayTrack = onPlayTrack,
+                onNotInterested = onNotInterested,
+                onStreamTrack = onStreamTrack,
+                onDownloadTrack = onDownloadTrack,
+                onOpenOnlineCollection = onOpenOnlineCollection,
+                onRetry = onRefreshCategory,
+                songActions = songActions,
+                onViewAll = onViewAllCategory
+            )
+        } else {
         if (personalised) {
             recommendations.rows.forEach { row ->
                 item(key = "rec_${row.id}") {
@@ -435,6 +472,7 @@ fun ExploreScreen(
                 }
             }
         }
+        } // For you
     }
     // Only while pulling or refreshing (at rest it would peek out above the list)
     if (pullState.progress > 0f || pullState.isRefreshing) {
@@ -449,6 +487,107 @@ fun ExploreScreen(
 }
 
 private const val LOAD_MORE_WITHIN = 6
+private const val CATEGORY_CAROUSEL_SONGS = 15
+
+/** The category chips under Explore's title: For you, Pop, Hip-Hop, Bollywood, Workout… */
+@Composable
+private fun CategoryChips(chips: List<ExploreCategory>, selected: ExploreCategory, onSelect: (ExploreCategory) -> Unit) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(chips, key = { it.name }) { cat ->
+            GlassPill(text = cat.label, onClick = { onSelect(cat) }, selected = cat == selected, height = 38.dp)
+        }
+    }
+}
+
+/**
+ * A category chip's page: top songs (a row, "View all" opens an endless list), playlists, then the
+ * rest of the songs as a list. Slowed / sped-up copies never show here.
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.categoryPage(
+    category: ExploreCategory,
+    feed: CategoryFeedState,
+    downloadedTracks: List<TrackEntity>,
+    downloadedBySpotifyId: Map<String, TrackEntity>,
+    activeSpotifyIds: Set<String>,
+    ownedIds: Set<String>,
+    onPreviewTrack: (PreviewTrackRequest) -> Unit,
+    onDownloadHighlight: (ExploreTrackHighlight) -> Unit,
+    onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
+    onNotInterested: (ExploreTrackHighlight) -> Unit,
+    onStreamTrack: (TrackEntity) -> Unit,
+    onDownloadTrack: (TrackEntity) -> Unit,
+    onOpenOnlineCollection: (OnlineSearchItem) -> Unit,
+    onRetry: () -> Unit,
+    songActions: SongActions?,
+    onViewAll: ((ExploreCategory) -> Unit)?
+) {
+    val page = feed.page
+    item(key = "cat_top_${category.name}") {
+        ExploreHighlightCarousel(
+            title = "Top ${category.label} songs",
+            subtitle = if (page.isLoading && page.songs.isEmpty()) "Finding ${category.label} songs…" else "Popular right now",
+            icon = Icons.Rounded.GraphicEq,
+            items = page.songs.take(CATEGORY_CAROUSEL_SONGS).map { NowPlayingRecsPicker.toHighlight(it, category.label) },
+            isLoading = page.isLoading,
+            downloadedBySpotifyId = downloadedBySpotifyId,
+            downloadedTracks = downloadedTracks,
+            activeSpotifyIds = activeSpotifyIds,
+            albumLabel = category.label,
+            onPreviewTrack = onPreviewTrack,
+            onDownloadHighlight = onDownloadHighlight,
+            onPlayTrack = onPlayTrack,
+            onNotInterested = onNotInterested,
+            songActions = songActions,
+            onViewAll = if (page.songs.isNotEmpty()) onViewAll?.let { open -> { open(category) } } else null
+        )
+    }
+    if (page.error != null && page.songs.isEmpty() && !page.isLoading) {
+        item(key = "cat_error_${category.name}") {
+            GlassCard(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                corner = 22.dp,
+                water = 0.15f,
+                contentPadding = 14.dp
+            ) {
+                Text(page.error, color = Aqua.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                GlassPill(text = "Retry", onClick = onRetry, selected = true, height = 40.dp)
+            }
+        }
+    }
+    if (page.playlists.isNotEmpty()) {
+        item(key = "cat_playlists_${category.name}") {
+            FeedCollectionsRow(
+                FeedItem.Collections("cat_pl_${category.name}", "${category.label} playlists", "Stream them or import them", page.playlists),
+                onOpen = onOpenOnlineCollection
+            )
+        }
+    }
+    val more = page.songs.drop(CATEGORY_CAROUSEL_SONGS)
+    if (more.isNotEmpty()) {
+        item(key = "cat_more_h_${category.name}") {
+            SectionHeader(title = "More ${category.label}", icon = Icons.Rounded.Waves, subtitle = "Tap a song to play it, similar songs follow")
+        }
+        items(more, key = { "cat_more_${category.name}_${it.videoId}" }) { c: RadioCandidate ->
+            val track = StreamTracks.fromVideo(c.videoId, c.title, c.artist, c.thumbnailUrl, c.durationMs)
+            val downloadedId = StreamTracks.downloadedIdFor(track.trackId)
+            FeedSongRow(
+                track = track,
+                isDownloaded = downloadedId in ownedIds,
+                isQueued = StreamTracks.requestIdFor(track.trackId) in activeSpotifyIds || downloadedId in activeSpotifyIds,
+                isLiked = songActions?.isLiked?.invoke(track) == true,
+                onClick = { onStreamTrack(track) },
+                onToggleLike = songActions?.let { a -> { a.onToggleLike(track) } },
+                onAddToPlaylist = songActions?.let { a -> { a.onAddToPlaylist(track) } },
+                onDownload = { onDownloadTrack(track) }
+            )
+        }
+    }
+}
 
 /**
  * Explore → "View all": the row's songs, then more and more of the same kind as you scroll.
@@ -962,9 +1101,10 @@ fun CollectionPreviewBottomSheet(
     }
 }
 
+/** A row of song cards (also used under the player's lyrics). A blank badge shows no badge. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ExploreHighlightCarousel(
+internal fun ExploreHighlightCarousel(
     title: String,
     subtitle: String,
     items: List<ExploreTrackHighlight>,
@@ -1050,7 +1190,7 @@ private fun ExploreHighlightCarousel(
                                 contentDescription = song.title,
                                 modifier = Modifier.size(if (framed) 128.dp else 132.dp),
                                 corner = 18.dp,
-                                badge = song.badgeLabel,
+                                badge = song.badgeLabel.ifBlank { null },
                                 seed = song.id.hashCode(),
                                 pressable = !framed
                             ) {

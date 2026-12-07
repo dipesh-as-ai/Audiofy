@@ -80,6 +80,36 @@ class AudiofyPreferences @Inject constructor(
         prefs.edit().putStringSet(KEY_NOT_INTERESTED, updated).apply()
     }
 
+    // ---- Search: what you searched and whose songs you picked from results (tunes ranking) ----
+    /** Your last searches, newest first. */
+    val recentSearches: List<String>
+        get() = prefs.getString(KEY_RECENT_SEARCHES, "").orEmpty().split(LINE).filter { it.isNotBlank() }
+
+    fun addRecentSearch(query: String) {
+        val q = query.trim().replace(LINE, ' ')
+        if (q.length < 2) return
+        val updated = (listOf(q) + recentSearches.filterNot { it.equals(q, ignoreCase = true) }).take(MAX_RECENT_SEARCHES)
+        prefs.edit().putString(KEY_RECENT_SEARCHES, updated.joinToString(LINE.toString())).apply()
+    }
+
+    fun clearRecentSearches() = prefs.edit().remove(KEY_RECENT_SEARCHES).apply()
+
+    /** Artist → how many times you picked one of their songs from search results. */
+    val searchPickedArtists: Map<String, Int>
+        get() = prefs.getString(KEY_SEARCH_ARTISTS, "").orEmpty().split(LINE).mapNotNull { line ->
+            val tab = line.lastIndexOf(TAB)
+            if (tab <= 0) null else line.substring(0, tab) to (line.substring(tab + 1).toIntOrNull() ?: return@mapNotNull null)
+        }.toMap()
+
+    fun addSearchPickedArtist(artist: String) {
+        val a = artist.trim().replace(LINE, ' ').replace(TAB, ' ')
+        if (a.isBlank()) return
+        val counts = LinkedHashMap(searchPickedArtists)
+        counts[a] = (counts[a] ?: 0) + 1
+        val kept = counts.entries.sortedByDescending { it.value }.take(MAX_SEARCH_ARTISTS)
+        prefs.edit().putString(KEY_SEARCH_ARTISTS, kept.joinToString(LINE.toString()) { "${it.key}$TAB${it.value}" }).apply()
+    }
+
     fun incrementSongsPlayed() = prefs.edit().putInt(KEY_SONGS_PLAYED, songsPlayed + 1).apply()
     fun markReviewed() = prefs.edit().putBoolean(KEY_REVIEWED, true).apply()
     fun dismissReviewPrompt() = prefs.edit()
@@ -128,6 +158,12 @@ class AudiofyPreferences @Inject constructor(
         private const val KEY_UPDATE_CHECKED_AT = "update_checked_at"
         private const val KEY_UPDATE_DISMISSED = "update_dismissed_version"
         private const val KEY_REDUCE_EFFECTS = "reduce_effects"
+        private const val KEY_RECENT_SEARCHES = "recent_searches"
+        private const val KEY_SEARCH_ARTISTS = "search_picked_artists"
+        private const val MAX_RECENT_SEARCHES = 30
+        private const val MAX_SEARCH_ARTISTS = 50
+        private const val LINE = '\n'
+        private const val TAB = '\t'
         /** 2.1: calm Purple glass. Older stored ids are mapped by AudiofyPalettes.migrateId. */
         const val DEFAULT_THEME = "glass_purple"
         private const val LEGACY_KEY_CLIENT_ID = "spotify_client_id"

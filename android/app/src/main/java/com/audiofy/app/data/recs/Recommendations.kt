@@ -1,5 +1,6 @@
 package com.audiofy.app.data.recs
 
+import com.audiofy.app.data.finder.SongVariants
 import com.audiofy.app.data.local.ListenEventEntity
 import com.audiofy.app.data.local.TrackEntity
 import com.audiofy.app.data.model.TrackSource
@@ -359,6 +360,8 @@ object RecommendationRanker {
         val maxSeedWeight = seedWeight.values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
         return candidates
             .filter { it.videoId !in excludeVideoIds && it.videoId !in profile.playedVideoIds }
+            // Slowed / reverb / sped-up re-uploads are versions, not recommendations
+            .filterNot { SongVariants.isReupload(it.title, it.artist) }
             .groupBy { RecKeys.songKey(it.title, it.artist) }
             .filterKeys { it !in excludeSongKeys && it !in profile.avoidSongKeys && it !in profile.playedSongKeys }
             .mapNotNull { (key, group) ->
@@ -407,11 +410,19 @@ object RecommendationRanker {
     fun buildRows(scored: List<ScoredRec>, profile: TasteProfile, plan: SeedPlan = SeedPlan.of(profile, null, 0)): List<RecRow> {
         val rows = mutableListOf<RecRow>()
         val used = HashSet<String>()
+        // The same song from two uploaders has two song keys but one title key
+        val usedTitles = HashSet<String>()
 
         fun add(id: String, title: String, subtitle: String, badge: String, items: List<ScoredRec>, perArtist: Int, limit: Int) {
-            val picked = diversify(items.filter { it.songKey !in used }, perArtist, limit)
+            val seenTitles = HashSet<String>()
+            val fresh = items.filter { r ->
+                val keys = SongVariants.titleKeys(r.candidate.title)
+                r.songKey !in used && keys.none { it in usedTitles || it in seenTitles } && seenTitles.addAll(keys).let { true }
+            }
+            val picked = diversify(fresh, perArtist, limit)
             if (picked.size < MIN_ROW) return
             used += picked.map { it.songKey }
+            picked.forEach { usedTitles += SongVariants.titleKeys(it.candidate.title) }
             rows += RecRow(id, title, subtitle, picked, badge)
         }
 

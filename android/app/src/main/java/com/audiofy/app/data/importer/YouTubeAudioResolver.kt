@@ -383,6 +383,27 @@ class YouTubeAudioResolver @Inject constructor(
     }
 
     /**
+     * Songs only (no playlists / albums): YouTube Music's "Songs" filter, or plain YouTube videos
+     * when [videos] is true (fan uploads such as slowed / sped-up versions live there). Empty on failure.
+     */
+    suspend fun searchSongs(query: String, limit: Int = 15, videos: Boolean = false): List<OnlineSearchItem> =
+        withContext(Dispatchers.IO) {
+            val trimmed = query.trim()
+            if (trimmed.isBlank()) return@withContext emptyList()
+            ensureInitialized()
+            runCatching {
+                val filter = if (videos) YoutubeSearchQueryHandlerFactory.VIDEOS else YoutubeSearchQueryHandlerFactory.MUSIC_SONGS
+                val ext = ServiceList.YouTube.getSearchExtractor(trimmed, listOf(filter), "")
+                ext.fetchPage()
+                ext.initialPage.items
+                    .filterIsInstance<StreamInfoItem>()
+                    .filter { !videos || it.duration in 60..900 }
+                    .take(limit)
+                    .map(::mapStreamItemToSearchResult)
+            }.getOrDefault(emptyList())
+        }
+
+    /**
      * Music Catalog Search (used as Spotify tab fallback when no Spotify Web API keys are set):
      * Queries YouTube Music songs, playlists, and albums in parallel.
      */

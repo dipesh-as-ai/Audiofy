@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -199,6 +200,8 @@ fun SearchImportScreen(
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
     /** Type-ahead suggestions for the current Songs / YouTube query (empty when none). */
     searchSuggestions: List<String> = emptyList(),
+    /** Your past searches: their suggestion chips get a history icon. */
+    recentSearches: List<String> = emptyList(),
     onSuggestionClick: (String) -> Unit = {},
     finderInput: String,
     finderState: FinderState,
@@ -319,7 +322,7 @@ fun SearchImportScreen(
                 val showSuggestions = searchSuggestions.isNotEmpty() &&
                     (searchEngineMode == SearchEngineMode.SPOTIFY || searchEngineMode == SearchEngineMode.YOUTUBE)
                 if (showSuggestions) {
-                    SearchSuggestionChips(suggestions = searchSuggestions, onClick = onSuggestionClick)
+                    SearchSuggestionChips(suggestions = searchSuggestions, recent = recentSearches, onClick = onSuggestionClick)
                 }
                 Text(
                     text = when (searchEngineMode) {
@@ -564,13 +567,19 @@ private fun LiveSearchProgress(visible: Boolean) {
 
 /** Type-ahead suggestions under the search field; tapping one searches it straight away. */
 @Composable
-private fun SearchSuggestionChips(suggestions: List<String>, onClick: (String) -> Unit) {
+private fun SearchSuggestionChips(suggestions: List<String>, recent: List<String>, onClick: (String) -> Unit) {
+    val recentSet = remember(recent) { recent.mapTo(HashSet()) { it.lowercase() } }
     LazyRow(
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(suggestions, key = { it }) { text ->
-            GlassPill(text = text, onClick = { onClick(text) }, icon = Icons.Rounded.Search, height = 38.dp)
+            GlassPill(
+                text = text,
+                onClick = { onClick(text) },
+                icon = if (text.lowercase() in recentSet) Icons.Rounded.History else Icons.Rounded.Search,
+                height = 38.dp
+            )
         }
     }
 }

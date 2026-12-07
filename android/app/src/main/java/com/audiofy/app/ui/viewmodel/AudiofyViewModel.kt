@@ -6,6 +6,12 @@ import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.audiofy.app.data.search.SmartSearch
+import com.audiofy.app.data.recs.CategoryFeedRepository
+import com.audiofy.app.data.recs.CategoryFeedState
+import com.audiofy.app.data.recs.ExploreCategory
+import com.audiofy.app.data.recs.NowPlayingRecs
+import com.audiofy.app.data.recs.NowPlayingRecsRepository
 import com.audiofy.app.data.recs.RecommendationRepository
 import com.audiofy.app.data.recs.ExploreFeedRepository
 import com.audiofy.app.data.recs.ExploreFeed
@@ -162,7 +168,10 @@ class AudiofyViewModel @Inject constructor(
     private val songFinder: SongFinder,
     private val searchDiscoveryRepository: SearchDiscoveryRepository,
     private val exploreFeedRepository: ExploreFeedRepository,
-    private val rowFeedRepository: RowFeedRepository
+    private val rowFeedRepository: RowFeedRepository,
+    private val nowPlayingRecsRepository: NowPlayingRecsRepository,
+    private val categoryFeedRepository: CategoryFeedRepository,
+    private val smartSearch: SmartSearch
 ) : ViewModel() {
 
     // ---- Song finder (identify the exact song used in a reel / Short / saved video) ----
@@ -954,6 +963,13 @@ class AudiofyViewModel @Inject constructor(
     /** Personalised Explore rows; re-ranked on every listen, refreshed from the network as taste changes. */
     val recommendations: StateFlow<RecommendationsState> = recommendationRepository.state
 
+    /**
+     * Player screen, under the lyrics: other versions of the playing song and different songs like it.
+     * Fetched only while the player is on screen.
+     */
+    val nowPlayingRecs: StateFlow<NowPlayingRecs> = nowPlayingRecsRepository.observe()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NowPlayingRecs())
+
     /** Search tab idle state: popular artists with photos. */
     val searchDiscovery: StateFlow<SearchDiscovery> = searchDiscoveryRepository.state
 
@@ -971,7 +987,33 @@ class AudiofyViewModel @Inject constructor(
 
     /** Opens a row's "View all" list (by id, so it also works after the app was restored). */
     fun openExploreRow(rowId: String) {
+        if (rowId.startsWith(CATEGORY_ROW_PREFIX)) {
+            ExploreCategory.entries.firstOrNull { it.name == rowId.removePrefix(CATEGORY_ROW_PREFIX) }?.let(::openExploreCategory)
+            return
+        }
         recommendationRepository.state.value.rows.firstOrNull { it.id == rowId }?.let(rowFeedRepository::open)
+    }
+
+    /** Explore's category chips (Pop, Hip-Hop, Workout…) and the selected chip's songs and playlists. */
+    val exploreCategories: StateFlow<CategoryFeedState> = categoryFeedRepository.state
+
+    fun selectExploreCategory(category: ExploreCategory) = categoryFeedRepository.select(category)
+
+    fun syncExploreCategoryChips() = categoryFeedRepository.syncChips()
+
+    fun refreshExploreCategory() = categoryFeedRepository.refresh()
+
+    /** A category's "View all": its songs, then endless more of that kind. */
+    fun openExploreCategory(category: ExploreCategory) {
+        val page = categoryFeedRepository.state.value.pages[category] ?: return
+        rowFeedRepository.openList(
+            id = exploreCategoryRowId(category),
+            title = category.label,
+            subtitle = "Top ${category.label} songs, then more like them",
+            category = category.language,
+            songs = page.songs,
+            searches = category.songQueries
+        )
     }
 
     fun loadMoreRow() = rowFeedRepository.loadMore()
@@ -1048,7 +1090,35 @@ class AudiofyViewModel @Inject constructor(
             submitYouTubeSearchOrLink(query)
             return
         }
+        recordSearch(query)
         runSongsSearch(query, debounce = false)
+    }
+
+    /** Your past searches (newest first): shown first in the type-ahead, and they tune ranking. */
+    private val _recentSearches = MutableStateFlow(smartSearch.recentSearches)
+    val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
+
+    private fun recordSearch(query: String) {
+        smartSearch.recordSearch(query)
+        _recentSearches.value = smartSearch.recentSearches
+    }
+
+    /** A song picked from search results: remembered (query + artist) so later searches rank for you. */
+    private fun recordSearchPick(artist: String) {
+        val query = if (_searchEngineMode.value == SearchEngineMode.YOUTUBE) _youtubeSearchState.value.query else _onlineSearchState.value.query
+        if (query.isBlank()) return
+        smartSearch.recordPick(query, artist)
+        _recentSearches.value = smartSearch.recentSearches
+    }
+
+    fun previewSearchResult(request: PreviewTrackRequest) {
+        recordSearchPick(request.artist)
+        previewOnlineSong(request)
+    }
+
+    fun downloadSearchResult(item: OnlineSearchItem) {
+        recordSearchPick(item.subtitle)
+        downloadOnlineTrack(item)
     }
 
     /** Songs (YouTube Music catalog) search; debounced while typing, immediate on submit. */
@@ -1063,7 +1133,8 @@ class AudiofyViewModel @Inject constructor(
                 debounce = debounce,
                 cache = songsSearchCache,
                 state = _onlineSearchState,
-                search = { q -> youtubeAudioResolver.searchMusicCatalog(q) }
+                // Completes a half-typed word and orders results for you (relevance, taste, history)
+                search = { q -> smartSearch.searchSongs(q) }
             )
         }
     }
@@ -1116,7 +1187,7 @@ class AudiofyViewModel @Inject constructor(
                 debounce = debounce,
                 cache = youtubeSearchCache,
                 state = _youtubeSearchState,
-                search = { q -> youtubeAudioResolver.searchYouTube(q) }
+                search = { q -> smartSearch.rankYouTube(q, youtubeAudioResolver.searchYouTube(q)) }
             )
         }
     }
@@ -1162,7 +1233,11 @@ class AudiofyViewModel @Inject constructor(
         suggestionJob?.cancel()
         suggestionJob = viewModelScope.launch {
             kotlinx.coroutines.delay(SUGGESTION_DEBOUNCE_MS)
-            val list = youtubeAudioResolver.suggest(query)
+            val list = if (_searchEngineMode.value == SearchEngineMode.YOUTUBE) {
+                youtubeAudioResolver.suggest(query)
+            } else {
+                smartSearch.suggestions(query)
+            }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             _searchSuggestions.value = list
         }
@@ -1474,6 +1549,10 @@ private const val UPDATE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
 private const val LIVE_SEARCH_DEBOUNCE_MS = 350L
 private const val SUGGESTION_DEBOUNCE_MS = 200L
 private const val LIVE_SEARCH_MIN_CHARS = 2
+private const val CATEGORY_ROW_PREFIX = "chip_"
+
+/** Row id of an Explore category's "View all" page. */
+fun exploreCategoryRowId(category: ExploreCategory) = CATEGORY_ROW_PREFIX + category.name
 
 /** The heart's lookup: liked song ids (stream prefixes stripped) and title + artist keys. */
 @Immutable

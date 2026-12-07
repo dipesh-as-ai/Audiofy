@@ -1,5 +1,6 @@
 package com.audiofy.app.data.recs
 
+import com.audiofy.app.data.finder.SongVariants
 import com.audiofy.app.data.importer.YouTubeAudioResolver
 import com.audiofy.app.data.local.AudiofyPreferences
 import com.audiofy.app.data.local.ListenEventEntity
@@ -79,10 +80,21 @@ class ExploreFeedRepository @Inject constructor(
         return Seed(videoId, title, artist, durationMs, fromTaste, g.category, g.strong)
     }
 
+    /**
+     * A song you played as a seed. A slowed / sped-up re-upload seeds from the original song instead
+     * (its radio would be all re-uploads, and the header would read "Because you like X (Slowed)").
+     */
+    private fun tasteSeed(videoId: String?, title: String, artist: String, durationMs: Long): Seed {
+        if (!SongVariants.isReupload(title, artist)) return seedOf(videoId, title, artist, durationMs, fromTaste = true)
+        val (realArtist, song) = SongVariants.originalOf(title, artist)
+        return seedOf(null, song, realArtist, 0L, fromTaste = true)
+    }
+
     private val seeds = ArrayDeque<Seed>()
     private val usedSeedKeys = HashSet<String>()
     private val shownVideos = HashSet<String>()
     private val shownSongs = HashSet<String>()
+    private val shownTitles = HashSet<String>()
     private val shownCollections = HashSet<String>()
     private var playlistQueries = ArrayDeque<Pair<String, String>>()
     private var pages = 0
@@ -132,6 +144,7 @@ class ExploreFeedRepository @Inject constructor(
         if (shownSongs.size > MAX_REMEMBERED) {
             shownVideos.clear()
             shownSongs.clear()
+            shownTitles.clear()
         }
         shownCollections.clear()
         playlistQueries.clear()
@@ -147,6 +160,7 @@ class ExploreFeedRepository @Inject constructor(
         // Leave out what you have, what you played, and what the rows above already show
         val owned = OwnedSongs.of(library, listens)
         val inRows = recommendations.state.value.rows.flatMapTo(HashSet()) { r -> r.items.map { it.songKey } }
+        val inRowTitles = recommendations.state.value.rows.flatMapTo(HashSet()) { r -> r.items.flatMap { SongVariants.titleKeys(it.candidate.title) } }
 
         // Songs: try a few seeds until one gives enough new songs
         var attempts = 0
@@ -161,11 +175,14 @@ class ExploreFeedRepository @Inject constructor(
             val candidates = related(videoId)
             // One category per section: an unclear seed takes the category most related songs share
             val category = if (seed.sure) seed.category else ExploreFeedPicker.majorityCategory(candidates) ?: seed.category
-            val picked = ExploreFeedPicker.pick(candidates, shownVideos, shownSongs + inRows, owned, notInterested, PAGE_SONGS, category)
+            val picked = ExploreFeedPicker.pick(
+                candidates, shownVideos, shownSongs + inRows, owned, notInterested, PAGE_SONGS, category, shownTitles + inRowTitles
+            )
             if (picked.size < MIN_PAGE_SONGS) continue
             picked.forEach { c ->
                 shownVideos += c.videoId
                 shownSongs += RecKeys.songKey(c.title, c.artist)
+                shownTitles += SongVariants.titleKeys(c.title)
                 // Later pages chain outward from these songs, in the same category
                 seeds.addLast(Seed(c.videoId, c.title, c.artist, c.durationMs, fromTaste = false, category = category, sure = true))
             }
@@ -234,7 +251,7 @@ class ExploreFeedRepository @Inject constructor(
             .filter { !it.skipped }
             .sortedByDescending { if (it.completed) 1 else 0 }
             .take(20)
-            .forEach { fresh += seedOf(it.videoId, it.title, it.artist, it.durationMs, fromTaste = true) }
+            .forEach { fresh += tasteSeed(it.videoId, it.title, it.artist, it.durationMs) }
         // 2. Your recommendations (already close to your taste, category known)
         recommendations.state.value.rows.forEach { row ->
             row.items.take(5).forEach { r ->
@@ -244,7 +261,7 @@ class ExploreFeedRepository @Inject constructor(
         }
         // 3. Songs you have
         library.shuffled().take(10).forEach { t ->
-            fresh += seedOf(StreamTracks.videoIdOf(t.trackId, t.sourceUrl), t.title, t.artist, t.durationMs, fromTaste = true)
+            fresh += tasteSeed(StreamTracks.videoIdOf(t.trackId, t.sourceUrl), t.title, t.artist, t.durationMs)
         }
         // 4. New listener with nothing to go on: start from today's hits
         if (fresh.none { usedSeedKeys.contains(RecKeys.songKey(it.title, it.artist)).not() }) {
@@ -309,19 +326,27 @@ object ExploreFeedPicker {
         notInterested: Set<String>,
         max: Int,
         /** Only songs of this kind (unclear ones count as this kind). */
-        category: SongCategory? = null
+        category: SongCategory? = null,
+        /** [SongVariants.titleKeys] of songs already shown: the same song by a re-upload channel is a repeat too. */
+        shownTitles: Set<String> = emptySet()
     ): List<RadioCandidate> {
         val perArtist = HashMap<String, Int>()
         val seenVideos = HashSet<String>()
         val seenSongs = HashSet<String>()
+        val seenTitles = HashSet<String>()
         val out = ArrayList<RadioCandidate>(max)
         for (c in candidates) {
             if (out.size >= max) break
             val songKey = RecKeys.songKey(c.title, c.artist)
             if (c.videoId in shownVideos || songKey in shownSongs) continue
             if (c.videoId in owned.videoIds || songKey in owned.songKeys || songKey in notInterested) continue
+            // Slowed / reverb / sped-up re-uploads only belong in the player's "Other versions"
+            if (SongVariants.isReupload(c.title, c.artist)) continue
+            val titles = SongVariants.titleKeys(c.title)
+            if (titles.any { it in shownTitles || it in seenTitles }) continue
             if (category != null && SongCategories.resolve(c.title, c.artist, category) != category) continue
             if (!seenVideos.add(c.videoId) || !seenSongs.add(songKey)) continue
+            seenTitles += titles
             val artist = RecKeys.primaryArtistKey(c.artist)
             val n = perArtist[artist] ?: 0
             if (n >= PER_ARTIST) continue

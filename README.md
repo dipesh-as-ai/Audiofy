@@ -26,7 +26,9 @@ Website: **https://dipesh-as-ai.github.io/Audiofy/** · All versions, release no
 
 - **Stream any song:** play it right away without downloading. Heart it, add it to any playlist, or download it whenever you like
 - **Similar songs up next:** a song played on its own is followed by related songs, without end. Playlists still play in order
-- **Explore that learns you:** picks from the song you're playing, the one before and your favourites, sorted into Hindi, English, Phonk and more. Songs you've heard never come back, refresh brings new ones, and it keeps loading as you scroll. **View all** on any row opens an endless list of songs like it
+- **Under the lyrics:** *Other versions* of the playing song (original, slowed, sped up, remix, live) and *Similar songs*: different songs only, never slowed or sped-up copies
+- **Explore that learns you:** picks from the song you're playing, the one before and your favourites, sorted into Hindi, English, Phonk and more. Songs you've heard never come back, refresh brings new ones, and it keeps loading as you scroll. **View all** on any row opens an endless list of songs like it. Category chips (Pop, Hip-Hop, Bollywood, Punjabi, Lo-fi, Chill, Workout, Party, Romance, Sad, Focus, Phonk, K-Pop, EDM, Rock) show the top songs and playlists of each, with no slowed or reverb copies
+- **Search that knows you:** half-typed words complete to what people mean ("peo" finds "People"), unrelated results drop out, and your favourite artists, past searches and picks come first
 - **Whole playlists, one tap:** paste a link and every track downloads in parallel (up to 5 at once)
 - **Offline library:** files land in `Music/Audiofy`, organized by playlist, fully tagged
 - **Playlists tab:** make your own playlists, drag songs into any order, and play or shuffle in one tap

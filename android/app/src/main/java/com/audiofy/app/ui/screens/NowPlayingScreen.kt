@@ -47,6 +47,13 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import com.audiofy.app.data.model.ExploreTrackHighlight
+import com.audiofy.app.data.model.PreviewTrackRequest
+import com.audiofy.app.data.recs.NowPlayingRecs
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -133,7 +140,16 @@ fun NowPlayingScreen(
     onEqualizerBandChange: (Short, Short) -> Unit,
     onEqualizerPreset: (Short) -> Unit,
     isLiked: Boolean = false,
-    onToggleLike: (() -> Unit)? = null
+    onToggleLike: (() -> Unit)? = null,
+    recs: NowPlayingRecs = NowPlayingRecs(),
+    downloadedTracks: List<TrackEntity> = emptyList(),
+    downloadedBySpotifyId: Map<String, TrackEntity> = emptyMap(),
+    activeDownloadIds: Set<String> = emptySet(),
+    onPreviewTrack: (PreviewTrackRequest) -> Unit = {},
+    onDownloadRec: (ExploreTrackHighlight) -> Unit = {},
+    onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit = { _, _ -> },
+    onNotInterested: ((ExploreTrackHighlight) -> Unit)? = null,
+    songActions: SongActions? = null
 ) {
     val track = state.currentTrack ?: return
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
@@ -410,6 +426,22 @@ fun NowPlayingScreen(
                 onSeekToMs = onSeekTo,
                 onExpandFullScreen = { showFullLyrics = true }
             )
+
+            // Under the lyrics: the same song in other versions, then different songs like it
+            if (recs.seedId == track.trackId) {
+                NowPlayingRecsSection(
+                    recs = recs,
+                    sidePadding = 24.dp,
+                    downloadedTracks = downloadedTracks,
+                    downloadedBySpotifyId = downloadedBySpotifyId,
+                    activeDownloadIds = activeDownloadIds,
+                    onPreviewTrack = onPreviewTrack,
+                    onDownloadRec = onDownloadRec,
+                    onPlayTrack = onPlayTrack,
+                    onNotInterested = onNotInterested,
+                    songActions = songActions
+                )
+            }
 
             Spacer(Modifier.height(24.dp))
         }
@@ -862,4 +894,80 @@ private fun FullScreenLyricsOverlay(
             }
         }
     }
+}
+
+
+/**
+ * "Other versions" (original, slowed, sped up, remix, live…) and "Similar songs" (different songs only,
+ * never slowed / reverb / sped-up re-uploads). Each row hides itself when it has nothing to show.
+ */
+@Composable
+private fun NowPlayingRecsSection(
+    recs: NowPlayingRecs,
+    sidePadding: Dp,
+    downloadedTracks: List<TrackEntity>,
+    downloadedBySpotifyId: Map<String, TrackEntity>,
+    activeDownloadIds: Set<String>,
+    onPreviewTrack: (PreviewTrackRequest) -> Unit,
+    onDownloadRec: (ExploreTrackHighlight) -> Unit,
+    onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
+    onNotInterested: ((ExploreTrackHighlight) -> Unit)?,
+    songActions: SongActions?
+) {
+    // The rows scroll edge to edge, past the player's side padding
+    Column(Modifier.bleedHorizontally(sidePadding)) {
+        if (recs.versions.isNotEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            ExploreHighlightCarousel(
+                title = "Other versions",
+                subtitle = "${recs.seedTitle}: original, slowed, sped up, remixes",
+                icon = Icons.Rounded.Layers,
+                items = recs.versions,
+                isLoading = false,
+                downloadedBySpotifyId = downloadedBySpotifyId,
+                downloadedTracks = downloadedTracks,
+                activeSpotifyIds = activeDownloadIds,
+                albumLabel = "Other versions",
+                onPreviewTrack = onPreviewTrack,
+                onDownloadHighlight = onDownloadRec,
+                onPlayTrack = onPlayTrack,
+                songActions = songActions
+            )
+        }
+        if (recs.similar.isNotEmpty() || recs.isLoading) {
+            Spacer(Modifier.height(18.dp))
+            ExploreHighlightCarousel(
+                title = "Similar songs",
+                subtitle = if (recs.isLoading) "Finding songs like this one…" else "Different songs with the same feel",
+                icon = Icons.Rounded.Waves,
+                items = recs.similar,
+                isLoading = recs.isLoading,
+                downloadedBySpotifyId = downloadedBySpotifyId,
+                downloadedTracks = downloadedTracks,
+                activeSpotifyIds = activeDownloadIds,
+                albumLabel = "Similar songs",
+                onPreviewTrack = onPreviewTrack,
+                onDownloadHighlight = onDownloadRec,
+                onPlayTrack = onPlayTrack,
+                onNotInterested = onNotInterested,
+                songActions = songActions
+            )
+        }
+    }
+}
+
+/** Widens a child by [amount] on both sides so it ignores the parent's horizontal padding. */
+private fun Modifier.bleedHorizontally(amount: Dp): Modifier = layout { measurable, constraints ->
+    val extra = amount.roundToPx()
+    if (!constraints.hasBoundedWidth) {
+        val p = measurable.measure(constraints)
+        return@layout layout(p.width, p.height) { p.place(0, 0) }
+    }
+    val placeable = measurable.measure(
+        constraints.copy(
+            minWidth = constraints.minWidth + extra * 2,
+            maxWidth = constraints.maxWidth + extra * 2
+        )
+    )
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
 }

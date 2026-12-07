@@ -1,5 +1,6 @@
 package com.audiofy.app.data.recs
 
+import com.audiofy.app.data.finder.SongVariants
 import com.audiofy.app.data.importer.YouTubeAudioResolver
 import com.audiofy.app.data.local.AudiofyPreferences
 import com.audiofy.app.data.local.TrackEntity
@@ -71,27 +72,49 @@ class RowFeedRepository @Inject constructor(
     private var rowSeeds: List<Seed> = emptyList()
     private val shownVideos = HashSet<String>()
     private val shownSongs = HashSet<String>()
+    private val shownTitles = HashSet<String>()
     private var pages = 0
     private var searchRound = 0
+    private var searchQueries: List<String> = emptyList()
 
     /** Opens a row. Reopening the same row keeps where you were. */
     fun open(row: RecRow) {
-        if (_state.value.rowId == row.id && _state.value.tracks.isNotEmpty()) return
-        job?.cancel()
         val category = row.items.groupingBy { it.category }.eachCount().maxByOrNull { it.value }?.key
-        val tracks = row.items.map { StreamTracks.fromRecCandidate(it.candidate) }
+        openList(row.id, row.title, row.subtitle, category, row.items.map { it.candidate.toRadioCandidate() }, category?.searches.orEmpty())
+    }
+
+    /**
+     * Opens any list of songs as an endless page (Explore's category chips use this for "View all").
+     * [category] keeps later songs in one language; [searches] bring fresh songs now and then.
+     */
+    fun openList(
+        id: String,
+        title: String,
+        subtitle: String,
+        category: SongCategory?,
+        songs: List<RadioCandidate>,
+        searches: List<String>
+    ) {
+        if (_state.value.rowId == id && _state.value.tracks.isNotEmpty()) return
+        job?.cancel()
+        val tracks = songs.map { StreamTracks.fromVideo(it.videoId, it.title, it.artist, it.thumbnailUrl, it.durationMs) }
         shownVideos.clear()
         shownSongs.clear()
-        row.items.forEach {
-            shownVideos += it.candidate.videoId
-            shownSongs += it.songKey
+        shownTitles.clear()
+        songs.forEach {
+            shownVideos += it.videoId
+            shownSongs += RecKeys.songKey(it.title, it.artist)
+            shownTitles += SongVariants.titleKeys(it.title)
         }
-        rowSeeds = row.items.map { Seed(it.candidate.videoId, it.candidate.title, it.candidate.artist) }
+        rowSeeds = songs.map { Seed(it.videoId, it.title, it.artist) }
         seeds = ArrayDeque(rowSeeds)
+        searchQueries = searches
         pages = 0
-        _state.value = RowFeed(row.id, row.title, row.subtitle, category, tracks)
+        _state.value = RowFeed(id, title, subtitle, category, tracks)
         loadMore()
     }
+
+    private fun RecCandidate.toRadioCandidate() = RadioCandidate(videoId, title, artist, thumbnailUrl, durationMs)
 
     fun loadMore() {
         if (_state.value.isLoadingMore || _state.value.rowId.isEmpty()) return
@@ -128,22 +151,24 @@ class RowFeedRepository @Inject constructor(
 
         // Every third page (or when related songs run dry): fresh songs from a category search
         var picked: List<RadioCandidate> = emptyList()
-        if (pages % SEARCH_EVERY == SEARCH_EVERY - 1 && category != null) picked = searchPage(category, skip, notInterested)
+        if (pages % SEARCH_EVERY == SEARCH_EVERY - 1) picked = searchPage(category, skip, notInterested)
         var attempts = 0
         while (picked.size < MIN_PAGE && attempts < SEED_ATTEMPTS) {
             attempts++
             val seed = seeds.removeFirstOrNull() ?: break
             picked = ExploreFeedPicker.pick(
-                RelatedSongs.of(innerTube, youtube, seed.videoId), shownVideos, shownSongs, skip, notInterested, PAGE_SONGS, category
+                RelatedSongs.of(innerTube, youtube, seed.videoId), shownVideos, shownSongs, skip, notInterested, PAGE_SONGS, category,
+                shownTitles
             )
         }
-        if (picked.size < MIN_PAGE && category != null) picked = searchPage(category, skip, notInterested)
+        if (picked.size < MIN_PAGE) picked = searchPage(category, skip, notInterested)
         pages++
         if (picked.isEmpty()) return
 
         picked.forEach { c ->
             shownVideos += c.videoId
             shownSongs += RecKeys.songKey(c.title, c.artist)
+            shownTitles += SongVariants.titleKeys(c.title)
             // Later pages chain outward from these songs
             seeds.addLast(Seed(c.videoId, c.title, c.artist))
         }
@@ -151,8 +176,8 @@ class RowFeedRepository @Inject constructor(
         _state.update { it.copy(tracks = it.tracks + tracks) }
     }
 
-    private suspend fun searchPage(category: SongCategory, skip: OwnedSongs, notInterested: Set<String>): List<RadioCandidate> {
-        val queries = category.searches
+    private suspend fun searchPage(category: SongCategory?, skip: OwnedSongs, notInterested: Set<String>): List<RadioCandidate> {
+        val queries = searchQueries
         if (queries.isEmpty()) return emptyList()
         val query = queries[(searchRound + pages).mod(queries.size)]
         val results = runCatching { youtube.searchMusicCatalog(query).tracks }.getOrDefault(emptyList())
@@ -160,7 +185,7 @@ class RowFeedRepository @Inject constructor(
             val id = YouTubeAudioResolver.extractVideoId(item.sourceUrl) ?: return@mapNotNull null
             RadioCandidate(id, item.title, item.subtitle, item.coverUrl, item.durationMs)
         }
-        return ExploreFeedPicker.pick(candidates, shownVideos, shownSongs, skip, notInterested, PAGE_SONGS, category)
+        return ExploreFeedPicker.pick(candidates, shownVideos, shownSongs, skip, notInterested, PAGE_SONGS, category, shownTitles)
     }
 
     private companion object {

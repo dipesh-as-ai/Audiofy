@@ -108,6 +108,7 @@ import com.audiofy.app.ui.theme.PurplePrimary
 import com.audiofy.app.ui.theme.TextMuted
 import com.audiofy.app.ui.theme.TextPrimary
 import com.audiofy.app.ui.viewmodel.AudiofyViewModel
+import com.audiofy.app.ui.viewmodel.exploreCategoryRowId
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -322,6 +323,7 @@ fun AudiofyRoot(
     val activeDownloads by viewModel.activeDownloadJobs.collectAsStateWithLifecycle()
     val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
     val searchSuggestions by viewModel.searchSuggestions.collectAsStateWithLifecycle()
+    val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val spotifyUrlInput by viewModel.spotifyUrlInput.collectAsStateWithLifecycle()
     val spotifyPreview by viewModel.spotifyPreview.collectAsStateWithLifecycle()
     val exploreState by viewModel.exploreState.collectAsStateWithLifecycle()
@@ -329,6 +331,7 @@ fun AudiofyRoot(
     val searchDiscovery by viewModel.searchDiscovery.collectAsStateWithLifecycle()
     val likedSongs by viewModel.likedSongs.collectAsStateWithLifecycle()
     val exploreFeed by viewModel.exploreFeed.collectAsStateWithLifecycle()
+    val exploreCategories by viewModel.exploreCategories.collectAsStateWithLifecycle()
     val reduceEffectsSetting by viewModel.reduceEffects.collectAsStateWithLifecycle()
     val onlineSearchState by viewModel.onlineSearchState.collectAsStateWithLifecycle()
     val searchEngineMode by viewModel.searchEngineMode.collectAsStateWithLifecycle()
@@ -503,6 +506,15 @@ fun AudiofyRoot(
                                 onViewAllRow = { row ->
                                     viewModel.openExploreRow(row.id)
                                     navState.navigateInActiveTab(AppDestination.ExploreRow(row.id, row.title))
+                                },
+                                categoryFeed = exploreCategories,
+                                onSelectCategory = viewModel::selectExploreCategory,
+                                onRefreshCategory = viewModel::refreshExploreCategory,
+                                onSyncCategoryChips = viewModel::syncExploreCategoryChips,
+                                onViewAllCategory = { category ->
+                                    val rowId = exploreCategoryRowId(category)
+                                    viewModel.openExploreRow(rowId)
+                                    navState.navigateInActiveTab(AppDestination.ExploreRow(rowId, category.label))
                                 }
                             )
 
@@ -537,8 +549,8 @@ fun AudiofyRoot(
                                 },
                                 onDownloadYouTubeSong = viewModel::downloadExtractedYouTubeSong,
                                 onLoadYouTubePlaylist = viewModel::loadPlaylistFromYouTubeSong,
-                                onPreviewOnlineTrack = viewModel::previewOnlineSong,
-                                onDownloadOnlineTrack = viewModel::downloadOnlineTrack,
+                                onPreviewOnlineTrack = viewModel::previewSearchResult,
+                                onDownloadOnlineTrack = viewModel::downloadSearchResult,
                                 onOpenOnlineCollection = { item ->
                                     viewModel.openCollectionPreview(item.sourceUrl, isSpotify = item.isSpotifyNative)
                                 },
@@ -569,6 +581,7 @@ fun AudiofyRoot(
                                 onOpenDownloadsScreen = { navState.navigateInActiveTab(AppDestination.Downloads) },
                                 onPlayTrack = viewModel::playTrack,
                                 searchSuggestions = searchSuggestions,
+                                recentSearches = recentSearches,
                                 onSuggestionClick = viewModel::searchSuggestion,
                                 discovery = searchDiscovery,
                                 onSearchShown = viewModel::onSearchShown,
@@ -735,6 +748,8 @@ fun AudiofyRoot(
             val previewId = playbackState.previewRequest?.id
             val isPreviewDownloaded = previewId != null && downloadedBySpotifyId.containsKey(previewId)
             val isPreviewDownloading = previewId != null && previewId in activeDownloadIds
+            // Collected only while the player is open, so recommendations load only then
+            val nowPlayingRecs by viewModel.nowPlayingRecs.collectAsStateWithLifecycle()
             NowPlayingScreen(
                 state = playbackState,
                 positionMsFlow = viewModel.playbackPositionMs,
@@ -758,7 +773,16 @@ fun AudiofyRoot(
                 onEqualizerBandChange = viewModel::setEqualizerBand,
                 onEqualizerPreset = viewModel::useEqualizerPreset,
                 isLiked = likedSongs.contains(playbackState.currentTrack),
-                onToggleLike = { playbackState.currentTrack?.let(viewModel::toggleLiked) }
+                onToggleLike = { playbackState.currentTrack?.let(viewModel::toggleLiked) },
+                recs = nowPlayingRecs,
+                downloadedTracks = downloadedTracks,
+                downloadedBySpotifyId = downloadedBySpotifyId,
+                activeDownloadIds = activeDownloadIds,
+                onPreviewTrack = viewModel::previewOnlineSong,
+                onDownloadRec = viewModel::downloadExploreHighlight,
+                onPlayTrack = viewModel::playTrack,
+                onNotInterested = viewModel::notInterestedInRecommendation,
+                songActions = songActions
             )
         }
 
