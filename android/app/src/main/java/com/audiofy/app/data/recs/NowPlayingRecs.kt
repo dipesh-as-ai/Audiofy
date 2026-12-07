@@ -48,7 +48,7 @@ object NowPlayingRecsPicker {
         for (c in candidates) {
             if (out.size >= max) break
             if (c.videoId in seenVideos) continue
-            if (SongVariants.isReupload(c.title, c.artist)) continue
+            if (SongQuality.isJunk(c)) continue
             if (RecKeys.songKey(c.title, c.artist) in notInterested) continue
             val keys = SongVariants.titleKeys(c.title)
             if (keys.any { it in seenKeys }) continue
@@ -80,6 +80,8 @@ object NowPlayingRecsPicker {
         for (c in candidates) {
             if (c.videoId in seenVideos) continue
             if (SongVariants.titleKeys(c.title).none { it in seedKeys }) continue
+            // Versions are welcome here (covers, live, slowed…), junk still isn't (karaoke, loops, reactions…)
+            if (SongQuality.isJunk(c, allowVersions = true, allowInstrumental = true)) continue
             if (RecKeys.songKey(c.title, c.artist) in notInterested) continue
             val label = SongVariants.versionLabel(c.title)
             if (label == seedLabel) continue // another upload of what's already playing

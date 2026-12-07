@@ -265,7 +265,10 @@ fun SettingsScreen(
     onOpenFeedback: (FeedbackType) -> Unit,
     onCheckUpdates: () -> Unit,
     onOpenLink: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** "Bollywood, Punjabi, Hip-Hop · 3 artists", or blank when no taste is set. */
+    tasteSummary: String = "",
+    onEditTaste: () -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier
@@ -283,6 +286,29 @@ fun SettingsScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                 }
                 Text("Settings & Storage", style = MaterialTheme.typography.headlineMedium)
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+                    .glass(RoundedCornerShape(22.dp), water = 0.12f, bubbles = false)
+                    .clip(RoundedCornerShape(22.dp))
+                    .clickable(onClick = onEditTaste)
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Your music taste", style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        tasteSummary.ifBlank { "Not set. Pick languages, genres and artists for better picks." },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Text("Edit", style = MaterialTheme.typography.titleSmall, color = PurpleGlow)
             }
         }
 

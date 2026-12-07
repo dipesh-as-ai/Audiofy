@@ -95,4 +95,33 @@ class ExploreCategoryTest {
         )
         assertEquals(listOf("SAD!"), picked.map { it.title })
     }
+
+    @Test
+    fun `chips put what you picked in the taste picker right after For you`() {
+        val chips = ExploreCategory.ordered(
+            listened = listOf(SongCategory.HINDI, SongCategory.PUNJABI),
+            chosen = listOf(ExploreCategory.HIP_HOP, ExploreCategory.PUNJABI)
+        )
+        assertEquals(
+            listOf(ExploreCategory.FOR_YOU, ExploreCategory.HIP_HOP, ExploreCategory.PUNJABI, ExploreCategory.BOLLYWOOD),
+            chips.take(4)
+        )
+        assertEquals(ExploreCategory.entries.size, chips.toSet().size)
+    }
+
+    @Test
+    fun `junk never makes a category list, but Focus keeps instrumentals`() {
+        val focus = CategoryPicker.pick(
+            ExploreCategory.FOCUS,
+            listOf(listOf(c("Interstellar Main Theme Instrumental", "Hans Zimmer"), c("Deep Focus 3 Hours", "Study Channel"))),
+            notInterested = emptySet(), favouriteArtists = emptyList(), max = 10
+        )
+        assertEquals(listOf("Interstellar Main Theme Instrumental"), focus.map { it.title })
+        val pop = CategoryPicker.pick(
+            ExploreCategory.POP,
+            listOf(listOf(c("Flowers Karaoke", "Sing King"), c("Flowers", "Miley Cyrus"), c("Pop Type Beat", "Beats"))),
+            notInterested = emptySet(), favouriteArtists = emptyList(), max = 10
+        )
+        assertEquals(listOf("Flowers"), pop.map { it.title })
+    }
 }

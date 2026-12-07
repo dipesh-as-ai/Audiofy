@@ -27,11 +27,10 @@ import javax.inject.Singleton
 object RelatedSongs {
     suspend fun of(innerTube: YouTubeMusicInnerTube, youtube: YouTubeAudioResolver, videoId: String): List<RadioCandidate> {
         val radio = runCatching { innerTube.songRadio(videoId) }.getOrDefault(emptyList())
-        if (radio.isNotEmpty()) return radio.map { RadioCandidate(it.videoId, it.title, it.artist, it.thumbnailUrl, it.durationMs) }
-        return runCatching { youtube.relatedSongs(videoId, 25) }.getOrDefault(emptyList()).mapNotNull { item ->
-            val id = YouTubeAudioResolver.extractVideoId(item.sourceUrl) ?: return@mapNotNull null
-            RadioCandidate(id, item.title, item.subtitle, item.coverUrl, item.durationMs)
+        if (radio.isNotEmpty()) {
+            return radio.map { RadioCandidate(it.videoId, it.title, it.artist, it.thumbnailUrl, it.durationMs, official = it.official) }
         }
+        return runCatching { youtube.relatedSongs(videoId, 25) }.getOrDefault(emptyList()).mapNotNull { it.toRadioCandidate() }
     }
 }
 

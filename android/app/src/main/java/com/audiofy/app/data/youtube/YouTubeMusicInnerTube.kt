@@ -93,7 +93,9 @@ class YouTubeMusicInnerTube @Inject constructor(
         val title: String,
         val artist: String,
         val durationMs: Long,
-        val thumbnailUrl: String
+        val thumbnailUrl: String,
+        /** Official audio or official video (YouTube Music's ATV / OMV), not a user upload. */
+        val official: Boolean = false
     )
 
     companion object {
@@ -222,8 +224,30 @@ class YouTubeMusicInnerTube @Inject constructor(
                 title = title,
                 artist = artist,
                 durationMs = parseLength(length),
-                thumbnailUrl = thumbs.lastOrNull().orEmpty()
+                thumbnailUrl = thumbs.lastOrNull().orEmpty(),
+                official = isOfficial(videoType(r))
             )
+        }
+
+        /**
+         * Radio tracks are official unless YouTube Music marks them as a user upload (UGC). The type
+         * itself is unreliable (real songs sometimes come back as "podcast episode"), so only UGC counts
+         * against a track; no type at all says nothing.
+         */
+        internal fun isOfficial(videoType: String?): Boolean = videoType != null && videoType != "MUSIC_VIDEO_TYPE_UGC"
+
+        /** The track's musicVideoType, from its play button (navigationEndpoint) first. */
+        private fun videoType(r: JsonObject): String? {
+            val config = ((((r["navigationEndpoint"] as? JsonObject)?.get("watchEndpoint") as? JsonObject)
+                ?.get("watchEndpointMusicSupportedConfigs") as? JsonObject)
+                ?.get("watchEndpointMusicConfig") as? JsonObject)
+            return config?.str("musicVideoType") ?: anyVideoType(r)
+        }
+
+        private fun anyVideoType(e: JsonElement): String? = when (e) {
+            is JsonObject -> e.str("musicVideoType") ?: e.values.firstNotNullOfOrNull(::anyVideoType)
+            is JsonArray -> e.firstNotNullOfOrNull(::anyVideoType)
+            else -> null
         }
 
         private fun runs(e: JsonElement?): List<String> =

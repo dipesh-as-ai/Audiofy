@@ -117,6 +117,22 @@ interface PlaylistDao {
     )
     fun observeImportedPlaylists(): Flow<List<PlaylistWithCount>>
 
+    /** Every playlist with when / how much its songs were played (Home ranks them with HomePlaylists). */
+    @Query(
+        """
+        SELECT p.*,
+               COUNT(pt.trackId) AS trackCount,
+               COALESCE(SUM(t.durationMs), 0) AS totalDurationMs,
+               COALESCE(MAX(t.lastPlayedAt), 0) AS lastPlayedAt,
+               COALESCE(SUM(t.playCount), 0) AS playCount
+        FROM playlists p
+        LEFT JOIN playlist_track_cross_ref pt ON p.playlistId = pt.playlistId
+        LEFT JOIN tracks t ON pt.trackId = t.trackId
+        GROUP BY p.playlistId
+        """
+    )
+    fun observePlaylistUsage(): Flow<List<PlaylistUsage>>
+
     @Query("SELECT * FROM playlists WHERE playlistId = :playlistId LIMIT 1")
     fun observePlaylist(playlistId: String): Flow<PlaylistEntity?>
 

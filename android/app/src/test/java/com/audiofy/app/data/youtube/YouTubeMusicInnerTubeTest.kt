@@ -110,4 +110,24 @@ class YouTubeMusicInnerTubeTest {
         )
         assertEquals(listOf("people", "people libianca", "peoples"), YouTubeMusicInnerTube.parseSuggestions(root))
     }
+
+    @Test
+    fun `official audio and videos are flagged, user uploads are not`() {
+        val root = Json.parseToJsonElement(
+            """
+            {"contents":[
+              {"playlistPanelVideoRenderer":{"videoId":"official001","title":{"runs":[{"text":"Kesariya"}]},
+                "shortBylineText":{"runs":[{"text":"Arijit Singh"}]},
+                "navigationEndpoint":{"watchEndpoint":{"videoId":"official001","watchEndpointMusicSupportedConfigs":
+                  {"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_ATV"}}}}}},
+              {"playlistPanelVideoRenderer":{"videoId":"usrupload01","title":{"runs":[{"text":"Kesariya Lofi"}]},
+                "shortBylineText":{"runs":[{"text":"Some Fan"}]},
+                "navigationEndpoint":{"watchEndpoint":{"videoId":"usrupload01","watchEndpointMusicSupportedConfigs":
+                  {"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_UGC"}}}}}}
+            ]}
+            """.trimIndent()
+        )
+        val tracks = YouTubeMusicInnerTube.parseRadio(root)
+        assertEquals(listOf(true, false), tracks.map { it.official })
+    }
 }

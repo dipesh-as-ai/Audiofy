@@ -34,13 +34,14 @@ enum class ExploreCategory(
 
     companion object {
         /**
-         * Chips in order: For you, then the languages you listen to (most first), then the rest in
-         * their usual order.
+         * Chips in order: For you, then what you picked in the taste picker, then the languages you
+         * listen to (most first), then the rest in their usual order.
          */
-        fun ordered(listened: List<SongCategory>): List<ExploreCategory> {
+        fun ordered(listened: List<SongCategory>, chosen: List<ExploreCategory> = emptyList()): List<ExploreCategory> {
             val rest = entries.filter { it != FOR_YOU }
-            val yours = listened.mapNotNull { lang -> rest.firstOrNull { it.language == lang } }
-            return listOf(FOR_YOU) + yours + rest.filter { it !in yours }
+            val picked = chosen.filter { it != FOR_YOU }.distinct()
+            val yours = listened.mapNotNull { lang -> rest.firstOrNull { it.language == lang } }.filter { it !in picked }
+            return listOf(FOR_YOU) + picked + yours + rest.filter { it !in picked && it !in yours }
         }
     }
 }
@@ -90,10 +91,17 @@ object CategoryPicker {
             .take(max)
     }
 
-    /** Re-uploads never; the Lo-fi chip keeps lo-fi takes but still not slowed / reverb / sped-up ones. */
+    /**
+     * No junk (re-uploads, karaoke, loops, compilations…). The Lo-fi chip keeps lo-fi takes but still not
+     * slowed / reverb / sped-up ones; Lo-fi and Focus keep instrumentals.
+     */
     private fun keep(category: ExploreCategory, c: RadioCandidate): Boolean {
+        val instrumentalOk = category == ExploreCategory.LOFI || category == ExploreCategory.FOCUS
         if (SongVariants.isUploaderChannel(c.artist)) return false
-        if (category == ExploreCategory.LOFI) return VersionMatcher.tags(c.title).none { it in SongVariants.SPEED_VARIANTS }
-        return !SongVariants.isSpeedVariant(c.title)
+        if (category == ExploreCategory.LOFI) {
+            return !SongQuality.isJunk(c, allowVersions = true, allowInstrumental = true) &&
+                VersionMatcher.tags(c.title).none { it in SongVariants.SPEED_VARIANTS }
+        }
+        return !SongQuality.isJunk(c, allowInstrumental = instrumentalOk)
     }
 }

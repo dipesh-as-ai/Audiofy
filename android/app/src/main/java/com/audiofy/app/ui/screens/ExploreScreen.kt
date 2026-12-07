@@ -849,6 +849,9 @@ private fun badgeFor(rowId: String): String = when {
     else -> "Pick"
 }
 
+/** A row's songs as cards (Explore and Home), each with the row's badge. */
+internal fun RecRow.toHighlights(): List<ExploreTrackHighlight> = items.map { it.toHighlight(badge.ifBlank { badgeFor(id) }) }
+
 /** A recommendation as an Explore card: preview streams the exact video, download keeps it. */
 private fun ScoredRec.toHighlight(badge: String): ExploreTrackHighlight {
     val c = candidate

@@ -2,6 +2,7 @@ package com.audiofy.app.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.audiofy.app.data.taste.MusicTaste
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +79,24 @@ class AudiofyPreferences @Inject constructor(
         // Copy: SharedPreferences must not be handed back the set it returned
         val updated = (notInterestedKeys + key).toList().takeLast(500).toSet()
         prefs.edit().putStringSet(KEY_NOT_INTERESTED, updated).apply()
+    }
+
+    // ---- Taste picker (2.4): what the user said they like, and whether they've been asked ----
+    private val _taste = MutableStateFlow(MusicTaste.decode(prefs.getString(KEY_TASTE, null)))
+    val taste: StateFlow<MusicTaste> = _taste.asStateFlow()
+
+    fun setTaste(taste: MusicTaste) {
+        prefs.edit().putString(KEY_TASTE, taste.encode()).apply()
+        _taste.value = taste
+    }
+
+    /** False until the picker was finished or skipped once (new installs and people updating alike). */
+    private val _tasteOnboardingDone = MutableStateFlow(prefs.getBoolean(KEY_TASTE_ONBOARDING_DONE, false))
+    val tasteOnboardingDone: StateFlow<Boolean> = _tasteOnboardingDone.asStateFlow()
+
+    fun markTasteOnboardingDone() {
+        prefs.edit().putBoolean(KEY_TASTE_ONBOARDING_DONE, true).apply()
+        _tasteOnboardingDone.value = true
     }
 
     // ---- Search: what you searched and whose songs you picked from results (tunes ranking) ----
@@ -158,6 +177,8 @@ class AudiofyPreferences @Inject constructor(
         private const val KEY_UPDATE_CHECKED_AT = "update_checked_at"
         private const val KEY_UPDATE_DISMISSED = "update_dismissed_version"
         private const val KEY_REDUCE_EFFECTS = "reduce_effects"
+        private const val KEY_TASTE = "music_taste"
+        private const val KEY_TASTE_ONBOARDING_DONE = "taste_onboarding_v1"
         private const val KEY_RECENT_SEARCHES = "recent_searches"
         private const val KEY_SEARCH_ARTISTS = "search_picked_artists"
         private const val MAX_RECENT_SEARCHES = 30

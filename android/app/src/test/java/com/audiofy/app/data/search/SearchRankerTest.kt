@@ -91,4 +91,22 @@ class SearchRankerTest {
             SearchRanker.suggestions("peo", profile, listOf("peo", "people", "People Libianca", "peoples"))
         )
     }
+
+    @Test
+    fun `karaoke and Shorts sink unless the query asks for karaoke`() {
+        val items = listOf(item("Kesariya Karaoke", "Sing Along"), item("Kesariya", "Arijit Singh"))
+        assertEquals("Kesariya", SearchRanker.rank("kesariya", items).first().title)
+        assertEquals("Kesariya Karaoke", SearchRanker.rank("kesariya karaoke", items).first().title)
+        val short = items[1].copy(id = "yt_short00001", isShort = true)
+        assertEquals("Arijit Singh", SearchRanker.rank("kesariya", listOf(short, items[1].copy(subtitle = "Arijit Singh"))).first().subtitle)
+        assertTrue(!SearchRanker.rank("kesariya", listOf(short, items[1])).first().isShort)
+    }
+
+    @Test
+    fun `results in your languages get a small boost`() {
+        val items = listOf(item("Tera Hua", "Some Singer"), item("Tera Hua", "Diljit Dosanjh"))
+        assertEquals("Some Singer", SearchRanker.rank("tera hua", items).first().subtitle)
+        val punjabi = SearchProfile(languages = setOf(com.audiofy.app.data.recs.SongCategory.PUNJABI))
+        assertEquals("Diljit Dosanjh", SearchRanker.rank("tera hua", items, punjabi).first().subtitle)
+    }
 }

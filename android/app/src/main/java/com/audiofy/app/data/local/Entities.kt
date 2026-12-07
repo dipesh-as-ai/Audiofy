@@ -96,6 +96,19 @@ data class PlaylistWithCount(
     val totalDurationMs: Long
 )
 
+/** A playlist with how much its songs get played (Home's "Your playlists" order). */
+data class PlaylistUsage(
+    @Embedded val playlist: PlaylistEntity,
+    val trackCount: Int,
+    val totalDurationMs: Long,
+    /** Most recent play of any of its songs (0 = never). */
+    val lastPlayedAt: Long,
+    /** Plays of its songs added up. */
+    val playCount: Long
+) {
+    fun withCount() = PlaylistWithCount(playlist, trackCount, totalDurationMs)
+}
+
 data class PlaylistWithTracks(
     @Embedded val playlist: PlaylistEntity,
     @Relation(

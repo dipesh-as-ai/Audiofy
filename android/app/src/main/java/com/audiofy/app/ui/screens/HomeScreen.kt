@@ -1,6 +1,5 @@
 package com.audiofy.app.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,39 +14,40 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.audiofy.app.data.model.AlbumSummary
+import com.audiofy.app.data.home.HomeRecs
 import com.audiofy.app.data.local.DownloadJobEntity
 import com.audiofy.app.data.local.PlaylistWithCount
 import com.audiofy.app.data.local.TrackEntity
-import com.audiofy.app.ui.components.DeleteTracksConfirmDialog
-import com.audiofy.app.ui.components.MultiSelectActionBar
-import com.audiofy.app.ui.components.TrackRow
+import com.audiofy.app.data.model.ExploreTrackHighlight
+import com.audiofy.app.data.model.PreviewTrackRequest
+import com.audiofy.app.data.recs.RecRow
+import com.audiofy.app.data.recs.RecommendationsState
 import com.audiofy.app.ui.glass.ArtTile
 import com.audiofy.app.ui.glass.GlassCard
 import com.audiofy.app.ui.glass.GlassCircleButton
@@ -57,38 +57,62 @@ import com.audiofy.app.ui.glass.ScreenHeader
 import com.audiofy.app.ui.glass.SectionHeader
 import com.audiofy.app.ui.theme.Aqua
 
+/**
+ * Home: your 6 playlists on top, then songs picked for you (made for you, new songs from your
+ * artists, songs like one you played), then Jump back in. Imported playlists, downloads and device
+ * albums live in Library.
+ */
 @Composable
 fun HomeScreen(
     hasStoragePermission: Boolean,
     onRequestStoragePermission: () -> Unit,
     isScanning: Boolean,
     onRescanStorage: () -> Unit,
-    downloadedTracks: List<TrackEntity>,
+    homePlaylists: List<PlaylistWithCount>,
     recentlyPlayed: List<TrackEntity>,
-    importedPlaylists: List<PlaylistWithCount>,
-    allPlaylists: List<PlaylistWithCount>,
-    albums: List<AlbumSummary>,
     activeDownloads: List<DownloadJobEntity>,
-    currentPlayingTrackId: String?,
+    recommendations: RecommendationsState,
+    /** First-day songs (the first category picked in the taste picker) until personal rows exist. */
+    starterTitle: String?,
+    starterSongs: List<ExploreTrackHighlight>,
+    starterLoading: Boolean,
+    downloadedTracks: List<TrackEntity>,
+    downloadedBySpotifyId: Map<String, TrackEntity>,
+    activeDownloadIds: Set<String>,
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit,
-    onPlayNext: (TrackEntity) -> Unit,
-    onAddToQueue: (TrackEntity) -> Unit,
-    onAddToPlaylist: (TrackEntity) -> Unit,
-    onDeleteTracks: (List<TrackEntity>) -> Unit,
-    onShareTrack: (TrackEntity) -> Unit,
+    onPreviewTrack: (PreviewTrackRequest) -> Unit,
+    onDownloadHighlight: (ExploreTrackHighlight) -> Unit,
+    onNotInterested: (ExploreTrackHighlight) -> Unit,
     onOpenPlaylist: (String) -> Unit,
-    onOpenAlbum: (String) -> Unit,
-    onOpenDownloadedTab: () -> Unit,
     onOpenDownloadsScreen: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    songActions: SongActions? = null,
+    onViewAllRow: ((RecRow) -> Unit)? = null,
+    /** Home became visible (lets first-day songs load). */
+    onShown: () -> Unit = {}
 ) {
-    var selectedTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
-    val homePreviewDownloads = downloadedTracks.take(5)
-    val selectionMode = selectedTrackIds.isNotEmpty() && homePreviewDownloads.isNotEmpty()
+    val homeRecs = remember(recommendations.rows) { HomeRecs.of(recommendations.rows) }
+    LaunchedEffect(homeRecs.isEmpty) { if (homeRecs.isEmpty) onShown() }
 
-    BackHandler(enabled = selectedTrackIds.isNotEmpty()) {
-        selectedTrackIds = emptySet()
+    @Composable
+    fun RecRowCarousel(row: RecRow, icon: ImageVector, title: String = row.title, subtitle: String = row.subtitle) {
+        ExploreHighlightCarousel(
+            title = title,
+            subtitle = subtitle,
+            icon = icon,
+            items = row.toHighlights(),
+            isLoading = false,
+            downloadedBySpotifyId = downloadedBySpotifyId,
+            downloadedTracks = downloadedTracks,
+            activeSpotifyIds = activeDownloadIds,
+            albumLabel = row.title,
+            onPreviewTrack = onPreviewTrack,
+            onDownloadHighlight = onDownloadHighlight,
+            onPlayTrack = onPlayTrack,
+            onNotInterested = onNotInterested,
+            songActions = songActions,
+            onViewAll = onViewAllRow?.let { open -> { open(row) } }
+        )
     }
 
     LazyColumn(
@@ -142,15 +166,14 @@ fun HomeScreen(
             }
         }
 
-        // Quick picks: 2-column glass pills with an icon (no artwork), as in the mockup
-        val quickPlaylists = allPlaylists.take(6)
-        if (quickPlaylists.isNotEmpty()) {
+        // Your playlists (max 6): 2-column glass pills with an icon, most played first
+        if (homePlaylists.isNotEmpty()) {
             item(key = "home_quick") {
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    quickPlaylists.chunked(2).forEach { pair ->
+                    homePlaylists.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             pair.forEach { pl ->
                                 // Light: white glass. Dark: liquid-silver chrome with dark text (mockup)
@@ -188,88 +211,75 @@ fun HomeScreen(
             }
         }
 
-        if (importedPlaylists.isNotEmpty()) {
-            item(key = "home_imported") {
-                SectionHeader(title = "Imported Playlists", actionLabel = "See all", onAction = onOpenDownloadedTab)
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    items(importedPlaylists, key = { it.playlist.playlistId }) { pl ->
-                        Column(Modifier.width(150.dp)) {
-                            ArtTile(
-                                artUri = pl.playlist.coverImagePath,
-                                contentDescription = pl.playlist.name,
-                                modifier = Modifier.size(150.dp),
-                                seed = pl.playlist.playlistId.hashCode(),
-                                onClick = { onOpenPlaylist(pl.playlist.playlistId) }
-                            ) {
-                                GlassPlayBubble(
-                                    onClick = { onOpenPlaylist(pl.playlist.playlistId) },
-                                    contentDescription = "Open ${pl.playlist.name}"
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = pl.playlist.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${pl.trackCount} songs  •  Imported",
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
+        // Songs picked for you
+        homeRecs.madeForYou.forEachIndexed { i, row ->
+            item(key = "home_made_${row.id}") {
+                RecRowCarousel(
+                    row = row,
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = if (i == 0) "Made for you" else row.title,
+                    subtitle = if (i == 0) row.title else row.subtitle
+                )
             }
         }
+        homeRecs.newSongs?.let { row ->
+            item(key = "home_new") { RecRowCarousel(row = row, icon = Icons.Rounded.NewReleases) }
+        }
+        homeRecs.similar?.let { row ->
+            item(key = "home_similar") { RecRowCarousel(row = row, icon = Icons.Rounded.Waves) }
+        }
 
-        if (downloadedTracks.isNotEmpty()) {
-            item(key = "home_downloads_header") {
-                SectionHeader(
-                    title = "Downloaded Songs",
-                    icon = Icons.Rounded.Download,
-                    actionLabel = "See all (${downloadedTracks.size})",
-                    onAction = onOpenDownloadedTab
-                )
-            }
-            if (selectionMode) {
-                item(key = "home_select_bar") {
-                    MultiSelectActionBar(
-                        selectedCount = selectedTrackIds.count { id -> homePreviewDownloads.any { it.trackId == id } },
-                        totalCount = homePreviewDownloads.size,
-                        deleteLabel = "Delete",
-                        onSelectAll = { selectedTrackIds = homePreviewDownloads.map { it.trackId }.toSet() },
-                        onClearSelection = { selectedTrackIds = emptySet() },
-                        onDeleteSelected = { showDeleteConfirm = true }
+        // First day: no personal rows yet, so songs from the taste you picked (or a "finding" note)
+        if (homeRecs.isEmpty) {
+            if (starterTitle != null && (starterSongs.isNotEmpty() || starterLoading)) {
+                item(key = "home_starter") {
+                    ExploreHighlightCarousel(
+                        title = starterTitle,
+                        subtitle = "Picked from the taste you chose",
+                        icon = Icons.Rounded.AutoAwesome,
+                        items = starterSongs,
+                        isLoading = starterLoading,
+                        downloadedBySpotifyId = downloadedBySpotifyId,
+                        downloadedTracks = downloadedTracks,
+                        activeSpotifyIds = activeDownloadIds,
+                        albumLabel = starterTitle,
+                        onPreviewTrack = onPreviewTrack,
+                        onDownloadHighlight = onDownloadHighlight,
+                        onPlayTrack = onPlayTrack,
+                        onNotInterested = onNotInterested,
+                        songActions = songActions
                     )
                 }
-            }
-            itemsIndexed(homePreviewDownloads, key = { _, t -> "dl_${t.trackId}" }) { index, track ->
-                val isSelected = track.trackId in selectedTrackIds
-                TrackRow(
-                    track = track,
-                    isPlaying = track.trackId == currentPlayingTrackId,
-                    selectionMode = selectionMode,
-                    isSelected = isSelected,
-                    onClick = {
-                        if (selectionMode) {
-                            selectedTrackIds = if (isSelected) selectedTrackIds - track.trackId else selectedTrackIds + track.trackId
-                        } else {
-                            onPlayTrack(track, downloadedTracks)
-                        }
-                    },
-                    onLongClick = { selectedTrackIds = selectedTrackIds + track.trackId },
-                    onPlayNext = { onPlayNext(track) },
-                    onAddToQueue = { onAddToQueue(track) },
-                    onAddToPlaylist = { onAddToPlaylist(track) },
-                    onShare = { onShareTrack(track) },
-                    showDivider = index > 0
-                )
+            } else if (recommendations.isRefreshing) {
+                item(key = "home_finding") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(color = Aqua.accentGlow, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Finding songs for you…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            } else if (recommendations.isColdStart && recommendations.hasLoaded) {
+                item(key = "home_cold") {
+                    GlassCard(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        corner = 22.dp,
+                        water = 0.18f,
+                        seed = 7,
+                        contentPadding = 14.dp
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Aqua.accentGlow, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            "Play a few songs, or set your music taste in Settings, and songs picked for you show up here.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Aqua.textPrimary
+                        )
+                    }
+                }
             }
         }
 
@@ -301,55 +311,7 @@ fun HomeScreen(
             }
         }
 
-        if (albums.isNotEmpty()) {
-            item(key = "home_albums") {
-                SectionHeader(title = "Device Albums", icon = Icons.Rounded.Album)
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    items(albums.take(15), key = { it.albumName }) { album ->
-                        Column(Modifier.width(136.dp)) {
-                            ArtTile(
-                                artUri = album.artworkUri,
-                                contentDescription = album.albumName,
-                                modifier = Modifier.size(136.dp),
-                                corner = 20.dp,
-                                seed = album.albumName.hashCode(),
-                                onClick = { onOpenAlbum(album.albumName) }
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(album.albumName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${album.artistName} • ${album.trackCount}",
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         item(key = "home_bottom_space") { Spacer(Modifier.fillMaxWidth().height(8.dp)) }
-    }
-
-    if (showDeleteConfirm) {
-        val toDelete = homePreviewDownloads.filter { it.trackId in selectedTrackIds }
-        if (toDelete.isEmpty()) {
-            showDeleteConfirm = false
-        } else {
-            DeleteTracksConfirmDialog(
-                count = toDelete.size,
-                onDismiss = { showDeleteConfirm = false },
-                onConfirm = {
-                    showDeleteConfirm = false
-                    selectedTrackIds = emptySet()
-                    onDeleteTracks(toDelete)
-                }
-            )
-        }
     }
 }
 
