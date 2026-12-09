@@ -1,5 +1,12 @@
 package com.audiofy.app.ui.screens
 
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.rounded.Sort
+import com.audiofy.app.data.model.SortOrder
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -232,8 +239,12 @@ fun CollectionDetailScreen(
     onAddToPlaylist: (TrackEntity) -> Unit,
     onAddSelectedToPlaylist: (List<TrackEntity>) -> Unit,
     onDeleteTracks: (List<TrackEntity>) -> Unit,
-    onShareTrack: (TrackEntity) -> Unit
+    onShareTrack: (TrackEntity) -> Unit,
+    /** Sort menu ("All songs", Downloaded, On this phone): hidden when null. */
+    sortOrder: SortOrder? = null,
+    onSortChange: ((SortOrder) -> Unit)? = null
 ) {
+    var sortMenu by remember { mutableStateOf(false) }
     CollectionDetailScaffold(
         title = title,
         subtitle = subtitle,
@@ -258,7 +269,26 @@ fun CollectionDetailScreen(
         onAddSongsClick = null,
         onReorder = null,
         onShareTrack = onShareTrack,
-        extraAction = {}
+        extraAction = {
+            if (sortOrder != null && onSortChange != null) {
+                Box {
+                    IconButton(onClick = { sortMenu = true }) {
+                        Icon(Icons.Rounded.Sort, contentDescription = "Sort: ${sortOrder.label}", tint = TextPrimary)
+                    }
+                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                        SortOrder.entries.forEach { order ->
+                            DropdownMenuItem(
+                                text = { Text(order.label, fontWeight = if (order == sortOrder) FontWeight.Bold else FontWeight.Normal) },
+                                onClick = {
+                                    sortMenu = false
+                                    onSortChange(order)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
     )
 }
 
@@ -342,6 +372,16 @@ private fun CollectionDetailScaffold(
             bottom > info.viewportEndOffset - edge -> listState.dispatchRawDelta(18f)
             top < info.viewportStartOffset + edge && listState.firstVisibleItemIndex > 0 -> listState.dispatchRawDelta(-18f)
         }
+    }
+
+    /** "Move up" / "Move down" for screen-reader users (dragging needs sight and a held finger). */
+    fun moveBy(id: String, delta: Int): Boolean {
+        val from = ordered.indexOfFirst { it.trackId == id }
+        val to = from + delta
+        if (from < 0 || to !in ordered.indices) return false
+        ordered = ordered.toMutableList().apply { add(to, removeAt(from)) }
+        currentOnReorder?.invoke(ordered.map { it.trackId })
+        return true
     }
 
     fun onDragFinished() {
@@ -610,7 +650,17 @@ private fun CollectionDetailScaffold(
                 } else {
                     Modifier.animateItemPlacement()
                 }
-                Box(rowModifier.then(dragGesture)) {
+                val a11yMoves = if (onReorder != null && findQuery.isBlank()) {
+                    Modifier.semantics {
+                        customActions = listOf(
+                            CustomAccessibilityAction("Move up") { moveBy(track.trackId, -1) },
+                            CustomAccessibilityAction("Move down") { moveBy(track.trackId, 1) }
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+                Box(rowModifier.then(dragGesture).then(a11yMoves)) {
                     TrackRow(
                         track = track,
                         isPlaying = track.trackId == currentPlayingTrackId,

@@ -178,7 +178,8 @@ class AudiofyViewModel @Inject constructor(
     private val rowFeedRepository: RowFeedRepository,
     private val nowPlayingRecsRepository: NowPlayingRecsRepository,
     private val categoryFeedRepository: CategoryFeedRepository,
-    private val smartSearch: SmartSearch
+    private val smartSearch: SmartSearch,
+    private val libraryBackup: com.audiofy.app.data.backup.LibraryBackupManager
 ) : ViewModel() {
 
     // ---- Song finder (identify the exact song used in a reel / Short / saved video) ----
@@ -721,6 +722,15 @@ class AudiofyViewModel @Inject constructor(
         }
     }
 
+    fun cancelDownload(jobId: String) {
+        viewModelScope.launch {
+            repository.cancelDownload(jobId)
+            _uiMessages.tryEmit("Download cancelled")
+        }
+    }
+
+    fun setWifiOnlyDownloads(enabled: Boolean) = preferences.setWifiOnlyDownloads(enabled)
+
     fun retryDownloadJob(jobId: String) {
         viewModelScope.launch {
             importManager.retryJob(jobId)
@@ -948,6 +958,41 @@ class AudiofyViewModel @Inject constructor(
         // Still the same song? (the user may have skipped while we looked)
         if (playbackState.value.currentTrack?.trackId == track.trackId) {
             _lyricsState.value = LyricsUiState(isLoading = false, payload = payload)
+        }
+    }
+
+    /** Settings → Back up library: playlists, likes and taste into a file the user picked. */
+    fun exportLibrary(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val ok = runCatching {
+                val text = libraryBackup.export()
+                withContext(Dispatchers.IO) {
+                    appContext.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) }
+                        ?: error("no file")
+                }
+            }.isSuccess
+            _uiMessages.tryEmit(if (ok) "Library backed up" else "Couldn't save the backup")
+        }
+    }
+
+    /** Settings → Restore library: playlists from a backup are added (nothing is deleted). */
+    fun restoreLibrary(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val text = withContext(Dispatchers.IO) {
+                    appContext.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("no file")
+                }
+                libraryBackup.restore(text)
+            }
+            _uiMessages.tryEmit(
+                result.fold(
+                    onSuccess = { s ->
+                        "Restored ${s.playlists} playlist${if (s.playlists == 1) "" else "s"} (${s.songs} songs" +
+                            (if (s.missing > 0) ", ${s.missing} not found" else "") + ")"
+                    },
+                    onFailure = { e -> (e as? IllegalArgumentException)?.message ?: "Couldn't read that backup" }
+                )
+            )
         }
     }
 

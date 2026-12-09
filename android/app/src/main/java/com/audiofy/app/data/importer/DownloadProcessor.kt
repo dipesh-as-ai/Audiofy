@@ -120,6 +120,8 @@ class DownloadProcessor @Inject constructor(
                 }
             }
             val downloaded = currentTemp!!
+            // Cancelled while downloading: drop the file instead of saving it
+            if (downloadDao.getJobById(job.jobId) == null) return
             val resolvedLink = resolved!!
 
             if (!downloaded.exists() || downloaded.length() < 10_000L) {

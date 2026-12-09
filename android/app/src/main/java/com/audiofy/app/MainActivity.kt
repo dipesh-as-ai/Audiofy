@@ -210,6 +210,14 @@ fun AudiofyRoot(
         }
     }
 
+    // Settings → Backup: the user picks where the file goes / which file to restore
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) viewModel.exportLibrary(uri)
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.restoreLibrary(uri)
+    }
+
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
     } else {
@@ -726,7 +734,9 @@ fun AudiofyRoot(
                                 onAddToPlaylist = { tracksForPlaylistDialog = listOf(it) },
                                 onAddSelectedToPlaylist = { tracksForPlaylistDialog = it },
                                 onDeleteTracks = viewModel::deleteTracks,
-                                onShareTrack = viewModel::shareTrack
+                                onShareTrack = viewModel::shareTrack,
+                                sortOrder = sortOrder.takeIf { activeDest.type in setOf("downloads", "local", "all") },
+                                onSortChange = viewModel::setSortOrder
                             )
                         }
 
@@ -758,7 +768,8 @@ fun AudiofyRoot(
                             onBack = { navState.popCurrentScreen() },
                             onRetryJob = viewModel::retryDownloadJob,
                             onRetryAllFailed = viewModel::retryAllFailedDownloads,
-                            onClearCompleted = viewModel::clearCompletedDownloads
+                            onClearCompleted = viewModel::clearCompletedDownloads,
+                            onCancelJob = viewModel::cancelDownload
                         )
 
                         AppDestination.Settings -> SettingsScreen(
@@ -779,7 +790,10 @@ fun AudiofyRoot(
                             onOpenLink = openLink,
                             onBack = { navState.popCurrentScreen() },
                             tasteSummary = tasteSummary(musicTaste),
-                            onEditTaste = viewModel::openTasteEditor
+                            onEditTaste = viewModel::openTasteEditor,
+                            onBackupLibrary = { backupLauncher.launch("Audiofy backup ${java.time.LocalDate.now()}.json") },
+                            onRestoreLibrary = { restoreLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+                            onWifiOnlyChange = viewModel::setWifiOnlyDownloads
                         )
                     }
                 }

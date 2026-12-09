@@ -32,12 +32,13 @@ Website: **https://dipesh-as-ai.github.io/Audiofy/** · All versions, release no
 - **Under the lyrics:** *Other versions* of the playing song (original, slowed, sped up, remix, live) and *Similar songs*: different songs only, never slowed or sped-up copies
 - **Explore that learns you:** picks from the song you're playing, the one before and your favourites, sorted into Hindi, English, Phonk and more. Songs you've heard never come back, refresh brings new ones, and it keeps loading as you scroll. **View all** on any row opens an endless list of songs like it. Category chips (Pop, Hip-Hop, Bollywood, Punjabi, Lo-fi, Chill, Workout, Party, Romance, Sad, Focus, Phonk, K-Pop, EDM, Rock) show the top songs and playlists of each, with no slowed or reverb copies
 - **Search that knows you:** half-typed words complete to what people mean ("peo" finds "People"), unrelated results drop out, and your favourite artists, past searches and picks come first
-- **Whole playlists, one tap:** paste a link and every track downloads in parallel (up to 5 at once)
+- **Whole playlists, one tap:** paste a link and every track downloads in parallel (up to 5 at once). Cancel any download, or keep downloads to Wi-Fi only
 - **Offline library:** files land in `Music/Audiofy`, organized by playlist, fully tagged
-- **Your Library:** your playlists, All songs, Downloaded, On this phone, and browsing by artist and album. Make your own playlists, drag songs into any order, and play or shuffle in one tap
+- **Your Library:** your playlists, All songs, Downloaded, On this phone, and browsing by artist and album. Make your own playlists, drag songs into any order, and play or shuffle in one tap. Sort All songs, Downloaded and On this phone by title, artist, date added, plays or length
 - **Search that checks your library first:** songs already on your phone show at the top, and Hinglish spellings or small typos ("kesaria", "arjit") still find the song
 - **Plays well offline:** recently streamed songs are kept on the phone (up to 512 MB), and with no connection playback waits instead of skipping
 - **Lyrics you can trust:** only lyrics of the exact song and artist, in the song's own language; tap refresh if they're ever wrong
+- **Back up your library:** save your playlists, likes and languages to a file, and restore them on a new phone or after a reinstall
 - **Share playlists and songs:** send a link, and your friend gets the exact same songs in one tap
 - **Updates inside the app:** one tap downloads, checks and installs the newest version
 - **Lyrics for almost every song:** synced lyrics that scroll with the music, even for sped-up and Nightcore versions

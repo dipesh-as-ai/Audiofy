@@ -1,5 +1,6 @@
 package com.audiofy.app.ui.screens
 
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import com.audiofy.app.ui.components.AboutRow
@@ -98,7 +99,8 @@ fun DownloadsScreen(
     onBack: () -> Unit,
     onRetryJob: (String) -> Unit,
     onRetryAllFailed: () -> Unit,
-    onClearCompleted: () -> Unit
+    onClearCompleted: () -> Unit,
+    onCancelJob: (String) -> Unit = {}
 ) {
     val hasFailed = jobs.any { it.status == DownloadStatus.FAILED }
 
@@ -196,7 +198,16 @@ fun DownloadsScreen(
                                 DownloadStatus.FAILED -> IconButton(onClick = { onRetryJob(job.jobId) }) {
                                     Icon(Icons.Rounded.Refresh, contentDescription = "Retry", tint = StatusError)
                                 }
-                                else -> Text("${job.progressPercent}%", color = PurpleGlow, style = MaterialTheme.typography.labelMedium)
+                                else -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        if (job.status == DownloadStatus.QUEUED) "Queued" else "${job.progressPercent}%",
+                                        color = PurpleGlow,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                    IconButton(onClick = { onCancelJob(job.jobId) }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Cancel download of ${job.title}", tint = TextSecondary)
+                                    }
+                                }
                             }
                         }
 
@@ -269,7 +280,10 @@ fun SettingsScreen(
     onBack: () -> Unit,
     /** "Bollywood, Punjabi, Hip-Hop · 3 artists", or blank when no taste is set. */
     tasteSummary: String = "",
-    onEditTaste: () -> Unit = {}
+    onEditTaste: () -> Unit = {},
+    onBackupLibrary: () -> Unit = {},
+    onRestoreLibrary: () -> Unit = {},
+    onWifiOnlyChange: (Boolean) -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier
@@ -310,6 +324,31 @@ fun SettingsScreen(
                     )
                 }
                 Text("Edit", style = MaterialTheme.typography.titleSmall, color = PurpleGlow)
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                    .glass(RoundedCornerShape(22.dp), water = 0.12f, bubbles = false)
+                    .clip(RoundedCornerShape(22.dp))
+                    .padding(16.dp)
+            ) {
+                Text("Backup", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Save your playlists, likes and taste to a file, and bring them back on a new phone or after a reinstall.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onBackupLibrary, colors = ButtonDefaults.buttonColors(containerColor = PurplePrimary)) {
+                        Text("Back up library", color = OnAccent)
+                    }
+                    TextButton(onClick = onRestoreLibrary) { Text("Restore", color = PurpleGlow) }
+                }
             }
         }
 
@@ -416,6 +455,23 @@ fun SettingsScreen(
                     Switch(
                         checked = settings.excludeWhatsAppAndRecordings,
                         onCheckedChange = onExcludeVoiceChange,
+                        colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = PurplePrimary)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = settings.wifiOnlyDownloads, role = Role.Switch, onValueChange = onWifiOnlyChange),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Download on Wi-Fi only", style = MaterialTheme.typography.titleMedium)
+                        Text("Downloads wait for Wi-Fi instead of using mobile data.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = settings.wifiOnlyDownloads,
+                        onCheckedChange = null,
                         colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = PurplePrimary)
                     )
                 }

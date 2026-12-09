@@ -1,5 +1,8 @@
 package com.audiofy.app.ui.glass
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -269,7 +272,8 @@ fun ScreenHeader(
             .padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) {
+        // Screen titles and section titles are headings: TalkBack users jump between them
+        Column(Modifier.weight(1f).semantics(mergeDescendants = false) { heading() }) {
             FitText(title, MaterialTheme.typography.displaySmall)
             if (subtitle != null) {
                 Text(
@@ -323,7 +327,13 @@ fun SectionHeader(
         Icon(icon, contentDescription = null, tint = palette.accentGlow.copy(alpha = 0.9f), modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineMedium,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() }
+            )
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -378,6 +388,8 @@ fun GlassCircleButton(
     } else 0f
     Box(
         modifier = modifier
+            // At least 48dp to tap, however small the bubble looks
+            .minimumInteractiveComponentSize()
             .size(size)
             .glass(CircleShape, water = 0.3f, bubbles = size >= 44.dp, seed = icon.name.hashCode(), pressable = true)
             .clip(CircleShape)
@@ -540,6 +552,7 @@ fun GlassPlayBubble(
 ) {
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(size)
             .glass(CircleShape, water = 0f, bubbles = false, pressable = true)
             .clip(CircleShape)

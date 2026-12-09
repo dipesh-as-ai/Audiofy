@@ -239,6 +239,11 @@ class AudiofyRepository @Inject constructor(
     suspend fun clearCompletedDownloads() {
         downloadDao.clearCompleted()
     }
+
+    /** Cancels a queued or running download (a running one stops before its file is saved). */
+    suspend fun cancelDownload(jobId: String) {
+        downloadDao.deleteJob(jobId)
+    }
 }
 
 /** The heart's playlist. It can't be deleted (that would wipe every like). */

@@ -92,6 +92,13 @@ class AudiofyDownloadService : Service() {
                     queued.map { job ->
                         async {
                             semaphore.withPermit {
+                                // "Wi-Fi only": wait here (notification says so) until an unmetered network
+                                while (preferences.settings.value.wifiOnlyDownloads && isMeteredNetwork()) {
+                                    updateNotification(completedCounter.get(), totalBatchCount, "Waiting for Wi-Fi…")
+                                    kotlinx.coroutines.delay(15_000)
+                                }
+                                // Cancelled while it waited in the queue
+                                if (downloadDao.getJobById(job.jobId) == null) return@withPermit
                                 updateNotification(
                                     completed = completedCounter.get(),
                                     total = totalBatchCount,
@@ -152,6 +159,11 @@ class AudiofyDownloadService : Service() {
             .setOnlyAlertOnce(true)
             .build()
         runCatching { manager.notify(SUMMARY_NOTIFICATION_ID, notification) }
+    }
+
+    private fun isMeteredNetwork(): Boolean {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        return cm.isActiveNetworkMetered
     }
 
     private fun updateNotification(completed: Int, total: Int, currentTitle: String) {

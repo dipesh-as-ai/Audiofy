@@ -2,7 +2,6 @@ package com.audiofy.app.di
 
 import android.content.Context
 import androidx.room.Room
-import androidx.work.WorkManager
 import com.audiofy.app.data.local.AudiofyDatabase
 import com.audiofy.app.data.local.DownloadDao
 import com.audiofy.app.data.local.ListenDao
@@ -76,9 +75,4 @@ object AppModule {
         ignoreUnknownKeys = true
         isLenient = true
     }
-
-    @Provides
-    @Singleton
-    fun provideWorkManager(@ApplicationContext context: Context): WorkManager =
-        WorkManager.getInstance(context)
 }
