@@ -1,5 +1,6 @@
 package com.audiofy.app.data.finder
 
+import com.audiofy.app.data.recs.RecKeys
 import com.audiofy.app.data.search.TextMatch
 import com.audiofy.app.data.storage.TrackTextHeuristics
 
@@ -77,6 +78,21 @@ object SongVariants {
         }
         if (keys.isEmpty()) TextMatch.normalize(title).takeIf { it.isNotBlank() }?.let(keys::add)
         return keys
+    }
+
+    /**
+     * Keys naming one song by one artist, whatever the upload: "kesariya|arijit singh" matches "Kesariya" by
+     * Arijit Singh and "Kesariya (From "Brahmastra")" by Pritam, Arijit Singh, but not a different "Stay" by
+     * someone else. Artists named in the title ("Arijit Singh - Kesariya") count too. For a re-upload channel
+     * (no real artist) the title alone is the key.
+     */
+    fun songKeys(title: String, artist: String): Set<String> {
+        val titles = titleKeys(title)
+        val artists = LinkedHashSet<String>()
+        if (!isUploaderChannel(artist)) artists += RecKeys.artistKeys(artist)
+        TrackTextHeuristics.splitArtistTitle(title)?.first?.let { artists += RecKeys.artistKeys(it) }
+        if (artists.isEmpty()) return titles
+        return titles.flatMapTo(LinkedHashSet()) { t -> artists.map { a -> "$t|$a" } }
     }
 
     /** The main key of [titleKeys]: the whole cleaned title. */

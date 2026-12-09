@@ -109,4 +109,16 @@ class SearchRankerTest {
         val punjabi = SearchProfile(languages = setOf(com.audiofy.app.data.recs.SongCategory.PUNJABI))
         assertEquals("Diljit Dosanjh", SearchRanker.rank("tera hua", items, punjabi).first().subtitle)
     }
+
+    @Test
+    fun `hinglish spellings and small typos still match`() {
+        assertTrue(SearchRanker.fuzzyMatch("pyar", "pyaar"))
+        assertTrue(SearchRanker.fuzzyMatch("kesaria", "kesariya"))
+        assertTrue(SearchRanker.fuzzyMatch("arjit", "arijit"))
+        assertTrue(SearchRanker.fuzzyMatch("ishaq", "ishq"))
+        assertFalse(SearchRanker.fuzzyMatch("love", "live"))
+        assertFalse(SearchRanker.fuzzyMatch("peo", "pie"))
+        val items = listOf(item("Insane", "Someone"), item("Kesariya", "Arijit Singh"))
+        assertEquals("Kesariya", SearchRanker.rank("kesaria arjit", items).first().title)
+    }
 }

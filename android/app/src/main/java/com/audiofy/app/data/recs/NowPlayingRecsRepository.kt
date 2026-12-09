@@ -103,7 +103,7 @@ class NowPlayingRecsRepository @Inject constructor(
         val radio = radioSeed?.let { RelatedSongs.of(innerTube, youtube, it) }.orEmpty()
         val notInterested = preferences.notInterestedKeys
 
-        val similar = NowPlayingRecsPicker.similar(seed, radio, notInterested)
+        val similar = NowPlayingRecsPicker.similar(seed, radio, notInterested, selected = preferences.taste.value.tasteLanguages)
         val versions = NowPlayingRecsPicker.versions(seed, official + fanHits.await() + radio, notInterested)
         NowPlayingRecs(
             seedId = track.trackId,

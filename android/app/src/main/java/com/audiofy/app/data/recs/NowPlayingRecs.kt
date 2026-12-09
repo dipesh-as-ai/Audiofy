@@ -39,8 +39,14 @@ object NowPlayingRecsPicker {
         seed: RecSeed,
         candidates: List<RadioCandidate>,
         notInterested: Set<String> = emptySet(),
-        max: Int = MAX_SIMILAR
+        max: Int = MAX_SIMILAR,
+        /** Your picked languages; the playing song's language is always allowed too. Empty = any language. */
+        selected: Set<TasteLanguage> = emptySet()
     ): List<RadioCandidate> {
+        val seedCategory = SongCategories.classify(seed.title, seed.artist).category.takeIf { it != SongCategory.OTHER }
+        val allowed = if (selected.isEmpty() && seedCategory == null) emptySet()
+            else LanguageRule.allowed(selected, TasteLanguage.of(seedCategory))
+        val avoided = NotInterested.avoidedArtists(notInterested)
         val seenKeys = HashSet(SongVariants.titleKeys(seed.title))
         val seenVideos = HashSet<String>().apply { seed.videoId?.let(::add) }
         val perArtist = HashMap<String, Int>()
@@ -49,7 +55,9 @@ object NowPlayingRecsPicker {
             if (out.size >= max) break
             if (c.videoId in seenVideos) continue
             if (SongQuality.isJunk(c)) continue
-            if (RecKeys.songKey(c.title, c.artist) in notInterested) continue
+            if (NotInterested.blocks(c.title, c.artist, notInterested, avoided)) continue
+            // In your languages or the playing song's (songs that can't be told take the playing song's)
+            if (!LanguageRule.keep(c.title, c.artist, seedCategory, allowed)) continue
             val keys = SongVariants.titleKeys(c.title)
             if (keys.any { it in seenKeys }) continue
             val artist = RecKeys.primaryArtistKey(c.artist)
@@ -69,6 +77,7 @@ object NowPlayingRecsPicker {
         notInterested: Set<String> = emptySet(),
         max: Int = MAX_VERSIONS
     ): List<Version> {
+        val avoided = NotInterested.avoidedArtists(notInterested)
         val seedKeys = SongVariants.titleKeys(seed.title)
         if (seedKeys.isEmpty()) return emptyList()
         val seedLabel = SongVariants.versionLabel(seed.title)
@@ -82,7 +91,7 @@ object NowPlayingRecsPicker {
             if (SongVariants.titleKeys(c.title).none { it in seedKeys }) continue
             // Versions are welcome here (covers, live, slowed…), junk still isn't (karaoke, loops, reactions…)
             if (SongQuality.isJunk(c, allowVersions = true, allowInstrumental = true)) continue
-            if (RecKeys.songKey(c.title, c.artist) in notInterested) continue
+            if (NotInterested.blocks(c.title, c.artist, notInterested, avoided)) continue
             val label = SongVariants.versionLabel(c.title)
             if (label == seedLabel) continue // another upload of what's already playing
             // Another artist's song with the same name is a different song, not a version

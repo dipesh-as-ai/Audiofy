@@ -37,6 +37,8 @@ object SearchRanker {
     private const val EXACT = 40
     private const val PREFIX = 25
     private const val INSIDE = 5
+    /** A spelling variant ("pyar"/"pyaar", "kesaria"/"kesariya") or a one-letter typo ("arjit"). */
+    private const val FUZZY = 20
     private const val MISS = -60
     private const val COMPLETION = 45
     private const val PARTIAL_COMPLETION = 15
@@ -116,7 +118,47 @@ object SearchRanker {
         words.any { it == token } -> EXACT
         words.any { it.startsWith(token) } -> PREFIX
         squashed.contains(token) -> INSIDE
+        words.any { fuzzyMatch(token, it) } -> FUZZY
         else -> MISS
+    }
+
+    /**
+     * Hinglish spellings fold to one form (double vowels, w/v, z/j, ph/f, a trailing "a" or "h"), so
+     * "pyar" ≈ "pyaar", "kesaria" ≈ "kesariya", "ishq" ≈ "ishaq" is close enough; a word of 5+ letters
+     * may also be one letter off ("arjit" ≈ "arijit").
+     */
+    internal fun fuzzyMatch(typed: String, word: String): Boolean {
+        if (typed.length < 3 || word.length < 3) return false
+        val a = fold(typed)
+        val b = fold(word)
+        if (a == b || (a.length >= 4 && b.startsWith(a))) return true
+        return typed.length >= 5 && withinOneEdit(typed, word.take(typed.length + 1))
+    }
+
+    internal fun fold(s: String): String {
+        var t = s.lowercase()
+            .replace("ph", "f").replace("w", "v").replace("z", "j").replace("q", "k")
+            .replace("ee", "i").replace("oo", "u").replace("aa", "a").replace("iya", "ia").replace("y", "i")
+        t = t.replace(Regex("(.)\\1+"), "$1") // repeated letters count once
+        return t.trimEnd('a', 'h').ifEmpty { t }
+    }
+
+    /** True when the strings differ by at most one insertion, deletion or substitution. */
+    internal fun withinOneEdit(a: String, b: String): Boolean {
+        if (kotlin.math.abs(a.length - b.length) > 1) return false
+        var i = 0
+        var j = 0
+        var edits = 0
+        while (i < a.length && j < b.length) {
+            if (a[i] == b[j]) { i++; j++; continue }
+            if (++edits > 1) return false
+            when {
+                a.length > b.length -> i++
+                a.length < b.length -> j++
+                else -> { i++; j++ }
+            }
+        }
+        return edits + (a.length - i) + (b.length - j) <= 1
     }
 
     /** A past search that extends what's typed now and fully matches this result. */

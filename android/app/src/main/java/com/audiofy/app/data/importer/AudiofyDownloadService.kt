@@ -78,6 +78,7 @@ class AudiofyDownloadService : Service() {
                 downloadDao.resetInterruptedJobs()
 
                 val completedCounter = AtomicInteger(0)
+                val failedCounter = AtomicInteger(0)
                 var totalBatchCount = 0
 
                 while (true) {
@@ -97,6 +98,9 @@ class AudiofyDownloadService : Service() {
                                     currentTitle = "${job.artist} - ${job.title}"
                                 )
                                 downloadProcessor.processJob(job, serviceScope)
+                                if (downloadDao.getJobById(job.jobId)?.status == com.audiofy.app.data.model.DownloadStatus.FAILED) {
+                                    failedCounter.incrementAndGet()
+                                }
                                 val done = completedCounter.incrementAndGet()
                                 updateNotification(
                                     completed = done,
@@ -107,6 +111,8 @@ class AudiofyDownloadService : Service() {
                         }
                     }.awaitAll()
                 }
+                // The progress notification goes away at the end: leave a short summary instead
+                if (totalBatchCount > 0) postSummary(totalBatchCount - failedCounter.get(), failedCounter.get())
             }
         }.also { job ->
             job.invokeOnCompletion { cause ->
@@ -122,6 +128,30 @@ class AudiofyDownloadService : Service() {
                 }
             }
         }
+    }
+
+    /** "12 songs downloaded · 2 failed": stays after the run, tapping opens the app (Downloads has Retry). */
+    private fun postSummary(succeeded: Int, failed: Int) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val openIntent = Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP }
+        val pending = PendingIntent.getActivity(
+            this, 1, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = when {
+            failed == 0 -> "$succeeded song${if (succeeded == 1) "" else "s"} downloaded"
+            succeeded == 0 -> "$failed download${if (failed == 1) "" else "s"} failed"
+            else -> "$succeeded downloaded · $failed failed"
+        }
+        val text = if (failed > 0) "Open Downloads to retry the failed ones." else "They're in your library, ready offline."
+        val notification = NotificationCompat.Builder(this, AudiofyApp.DOWNLOAD_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_audiofy)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        runCatching { manager.notify(SUMMARY_NOTIFICATION_ID, notification) }
     }
 
     private fun updateNotification(completed: Int, total: Int, currentTitle: String) {
@@ -203,6 +233,7 @@ class AudiofyDownloadService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 2001
+        private const val SUMMARY_NOTIFICATION_ID = 2002
 
         fun start(context: Context) {
             val intent = Intent(context, AudiofyDownloadService::class.java)

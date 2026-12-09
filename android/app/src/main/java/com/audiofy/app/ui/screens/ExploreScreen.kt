@@ -2,6 +2,7 @@ package com.audiofy.app.ui.screens
 
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import com.audiofy.app.data.recs.RecRow
+import com.audiofy.app.data.home.HomeRecs
 import com.audiofy.app.data.recs.CategoryFeedState
 import com.audiofy.app.data.recs.ExploreCategory
 import com.audiofy.app.data.recs.NowPlayingRecsPicker
@@ -243,7 +244,10 @@ fun ExploreScreen(
             )
         } else {
         if (personalised) {
-            recommendations.rows.forEach { row ->
+            // Rows Home already shows go last, so Explore opens with different songs
+            val onHome = HomeRecs.of(recommendations.rows).let { h -> (h.madeForYou + listOfNotNull(h.newSongs, h.similar)).map { it.id }.toSet() }
+            val (homeRows, otherRows) = recommendations.rows.partition { it.id in onHome }
+            (otherRows + homeRows).forEach { row ->
                 item(key = "rec_${row.id}") {
                     ExploreHighlightCarousel(
                         title = row.title,

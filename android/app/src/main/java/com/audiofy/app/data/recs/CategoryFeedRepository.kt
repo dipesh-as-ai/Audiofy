@@ -14,6 +14,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -46,6 +47,7 @@ data class CategoryFeedState(
 class CategoryFeedRepository @Inject constructor(
     private val youtube: YouTubeAudioResolver,
     private val recommendations: RecommendationRepository,
+    private val repository: com.audiofy.app.data.repository.AudiofyRepository,
     private val preferences: AudiofyPreferences
 ) {
     private val _state = MutableStateFlow(CategoryFeedState())
@@ -115,7 +117,14 @@ class CategoryFeedRepository @Inject constructor(
             resultsPerQuery = songLists.awaitAll(),
             notInterested = preferences.notInterestedKeys,
             favouriteArtists = (preferences.taste.value.artists + recommendations.state.value.topArtists).distinct(),
-            max = MAX_SONGS
+            max = MAX_SONGS,
+            // Songs you have or played lately aren't news: the chip shows songs new to you
+            skip = runCatching {
+                OwnedSongs.of(
+                    repository.allTracks.first(),
+                    repository.recentListens(System.currentTimeMillis() - PLAYED_WINDOW_MS)
+                )
+            }.getOrDefault(OwnedSongs(emptySet(), emptySet()))
         )
         songs to collections.await()
     }
@@ -126,6 +135,7 @@ class CategoryFeedRepository @Inject constructor(
 
     companion object {
         const val MAX_SONGS = 40
+        private const val PLAYED_WINDOW_MS = 90L * 24 * 60 * 60 * 1000
         private const val FRESH_MS = 30L * 60 * 1000
     }
 }

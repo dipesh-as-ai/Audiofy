@@ -1,5 +1,7 @@
 package com.audiofy.app.ui.screens
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import com.audiofy.app.ui.components.LikeButton
@@ -373,10 +375,33 @@ fun SearchImportScreen(
                 val results = onlineSearchState.results
                 val linkIdle = spotifyLinkPreviewState is SpotifyPreviewState.Idle
                 val songsError = onlineSearchState.error
+                // Songs already in your library come first: one tap, no internet needed
+                val localMatches = onlineSearchState.localMatches
+                if (localMatches.isNotEmpty() && linkIdle) {
+                    item(key = "songs_local_header") {
+                        Text(
+                            "In your library",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).semantics { heading() }
+                        )
+                    }
+                    items(localMatches, key = { "local_${it.trackId}" }) { track ->
+                        LocalMatchRow(track = track, onClick = { onPlayTrack(track, localMatches) })
+                    }
+                }
+                val emptyMessage = onlineSearchState.emptyMessage
                 when {
                     // Live search: keep the previous results on screen while the next batch loads
                     onlineSearchState.isSearching && results == null -> item(key = "songs_loading") { ResultSkeleton() }
                     !songsError.isNullOrBlank() -> item(key = "songs_error") { ErrorBanner(songsError) }
+                    !emptyMessage.isNullOrBlank() && linkIdle -> item(key = "songs_empty") {
+                        Text(
+                            if (localMatches.isEmpty()) emptyMessage else "Nothing more online for \"${onlineSearchState.query.trim()}\".",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Aqua.textSecondary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
+                    }
                     results != null && linkIdle -> {
                         item(key = "songs_chips") {
                             CategoryFilterChips(selected = songsCategory, onSelect = { songsCategory = it })
@@ -1349,3 +1374,24 @@ class SongActions(
     val onToggleLike: (TrackEntity) -> Unit,
     val onAddToPlaylist: (TrackEntity) -> Unit
 )
+
+/** A song already in the library, found by Search: tap plays it from the phone. */
+@Composable
+private fun LocalMatchRow(track: TrackEntity, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = "Play ${track.title}", onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ArtworkImage(uri = track.artworkUri, contentDescription = null, modifier = Modifier.size(48.dp), cornerRadius = 10.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = Aqua.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Aqua.accentGlow)
+    }
+}
+

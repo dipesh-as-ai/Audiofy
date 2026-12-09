@@ -127,6 +127,7 @@ fun PlaylistDetailScreen(
     val coverUri = playlist?.coverImagePath ?: tracks.firstNotNullOfOrNull { it.artworkUri }
     val totalMs = tracks.sumOf { it.durationMs }
     var showAddSongsSheet by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     CollectionDetailScaffold(
         title = playlist?.name ?: "Playlist",
@@ -181,11 +182,28 @@ fun PlaylistDetailScreen(
                     Icon(Icons.Rounded.Sync, contentDescription = "Sync playlist", tint = PurpleSoft)
                 }
             }
-            IconButton(onClick = onDeletePlaylist) {
-                Icon(Icons.Rounded.Delete, contentDescription = "Delete playlist", tint = TextSecondary)
+            // Liked Songs holds every like: no delete for it
+            if (playlist != null && !playlist.name.equals(com.audiofy.app.data.repository.LIKED_SONGS, ignoreCase = true)) {
+                IconButton(onClick = { confirmDelete = true }) {
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete playlist", tint = TextSecondary)
+                }
             }
         }
     )
+
+    if (confirmDelete) {
+        DeleteTracksConfirmDialog(
+            count = tracks.size,
+            title = "Delete \"${playlist?.name ?: "this playlist"}\"?",
+            message = "The playlist goes away. Its songs stay in your library and on your phone.",
+            confirmLabel = "Delete playlist",
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                onDeletePlaylist()
+            }
+        )
+    }
 
     if (showAddSongsSheet) {
         AddSongsToPlaylistBottomSheet(

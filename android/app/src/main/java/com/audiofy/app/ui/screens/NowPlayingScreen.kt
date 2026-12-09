@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -72,6 +73,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -149,27 +154,30 @@ fun NowPlayingScreen(
     onDownloadRec: (ExploreTrackHighlight) -> Unit = {},
     onPlayTrack: (TrackEntity, List<TrackEntity>) -> Unit = { _, _ -> },
     onNotInterested: ((ExploreTrackHighlight) -> Unit)? = null,
-    songActions: SongActions? = null
+    songActions: SongActions? = null,
+    /** "Wrong lyrics?": look the lyrics up again. */
+    onRefetchLyrics: (() -> Unit)? = null
 ) {
     val track = state.currentTrack ?: return
-    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
-    val durationMs by durationMsFlow.collectAsStateWithLifecycle()
+    // Position changes several times a second: only the seek bar and the lyric line read it, so the
+    // rest of the player doesn't redraw on every tick
+    val positionState = positionMsFlow.collectAsStateWithLifecycle()
+    val durationState = durationMsFlow.collectAsStateWithLifecycle()
 
     var showQueueSheet by remember { mutableStateOf(false) }
     var showEqSheet by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var showFullLyrics by remember { mutableStateOf(false) }
 
-    var draggingPosition by remember { mutableStateOf<Float?>(null) }
-    val displayPosMs = draggingPosition?.toLong() ?: positionMs
-    val maxDuration = durationMs.coerceAtLeast(1L)
-
     val scrollState = rememberScrollState()
     val lyricsPayload = lyricsState.payload
-    val activeLyricIndex = remember(lyricsPayload, positionMs) {
-        if (lyricsPayload != null && lyricsPayload.isSynced) {
-            LyricsClient.findActiveLineIndex(lyricsPayload.syncedLines, positionMs)
-        } else -1
+    // Recomposes only when the active line changes, not on every position tick
+    val activeLyricIndex by remember(lyricsPayload) {
+        derivedStateOf {
+            if (lyricsPayload != null && lyricsPayload.isSynced) {
+                LyricsClient.findActiveLineIndex(lyricsPayload.syncedLines, positionState.value)
+            } else -1
+        }
     }
 
     Box(
@@ -301,28 +309,7 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // Seekbar
-            Slider(
-                value = displayPosMs.toFloat().coerceIn(0f, maxDuration.toFloat()),
-                onValueChange = { draggingPosition = it },
-                onValueChangeFinished = {
-                    draggingPosition?.let { onSeekTo(it.toLong()) }
-                    draggingPosition = null
-                },
-                valueRange = 0f..maxDuration.toFloat(),
-                colors = SliderDefaults.colors(
-                    thumbColor = TextPrimary,
-                    activeTrackColor = PurpleGlow,
-                    inactiveTrackColor = ObsidianBorder
-                )
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(formatTimeMs(displayPosMs), style = MaterialTheme.typography.bodySmall)
-                Text(formatTimeMs(maxDuration), style = MaterialTheme.typography.bodySmall)
-            }
+            SeekBar(positionState, durationState, onSeekTo)
 
             Spacer(Modifier.height(10.dp))
 
@@ -332,11 +319,12 @@ fun NowPlayingScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onToggleShuffle, enabled = !state.isPreviewMode) {
+                // Streamed songs skip, shuffle and repeat like any other (the radio keeps the queue going)
+                IconButton(onClick = onToggleShuffle) {
                     Icon(
                         Icons.Rounded.Shuffle,
-                        contentDescription = "Shuffle",
-                        tint = if (state.shuffleEnabled && !state.isPreviewMode) PurpleGlow else TextMuted,
+                        contentDescription = if (state.shuffleEnabled) "Shuffle on" else "Shuffle off",
+                        tint = if (state.shuffleEnabled) PurpleGlow else TextMuted,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -370,23 +358,28 @@ fun NowPlayingScreen(
                     }
                 }
 
-                IconButton(onClick = onSkipNext, modifier = Modifier.size(48.dp), enabled = !state.isPreviewMode) {
+                IconButton(onClick = onSkipNext, modifier = Modifier.size(48.dp)) {
                     Icon(
                         Icons.Rounded.SkipNext,
                         contentDescription = "Next",
-                        tint = if (state.isPreviewMode) TextMuted else TextPrimary,
+                        tint = TextPrimary,
                         modifier = Modifier.size(38.dp)
                     )
                 }
 
-                IconButton(onClick = onCycleRepeat, enabled = !state.isPreviewMode) {
+                IconButton(onClick = onCycleRepeat) {
                     val icon = if (state.repeatMode == Player.REPEAT_MODE_ONE) {
                         Icons.Rounded.RepeatOne
                     } else {
                         Icons.Rounded.Repeat
                     }
-                    val tint = if (state.repeatMode != Player.REPEAT_MODE_OFF && !state.isPreviewMode) PurpleGlow else TextMuted
-                    Icon(icon, contentDescription = "Repeat", tint = tint, modifier = Modifier.size(26.dp))
+                    val tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) PurpleGlow else TextMuted
+                    val label = when (state.repeatMode) {
+                        Player.REPEAT_MODE_ONE -> "Repeat one"
+                        Player.REPEAT_MODE_ALL -> "Repeat all"
+                        else -> "Repeat off"
+                    }
+                    Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(26.dp))
                 }
             }
 
@@ -424,7 +417,8 @@ fun NowPlayingScreen(
                 lyricsState = lyricsState,
                 activeLyricIndex = activeLyricIndex,
                 onSeekToMs = onSeekTo,
-                onExpandFullScreen = { showFullLyrics = true }
+                onExpandFullScreen = { showFullLyrics = true },
+                onRefetch = onRefetchLyrics
             )
 
             // Under the lyrics: the same song in other versions, then different songs like it
@@ -634,7 +628,8 @@ private fun SyncedLyricsCard(
     lyricsState: LyricsUiState,
     activeLyricIndex: Int,
     onSeekToMs: (Long) -> Unit,
-    onExpandFullScreen: () -> Unit
+    onExpandFullScreen: () -> Unit,
+    onRefetch: (() -> Unit)? = null
 ) {
     val payload = lyricsState.payload
     val listState = rememberLazyListState()
@@ -680,6 +675,11 @@ private fun SyncedLyricsCard(
                         .background(PurplePrimary.copy(alpha = 0.35f))
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 )
+            }
+            if (onRefetch != null && !lyricsState.isLoading) {
+                IconButton(onClick = onRefetch) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Wrong lyrics? Search again", tint = TextSecondary)
+                }
             }
             IconButton(onClick = onExpandFullScreen) {
                 Icon(Icons.Rounded.OpenInFull, contentDescription = "Expand lyrics", tint = TextPrimary)
@@ -971,3 +971,36 @@ private fun Modifier.bleedHorizontally(amount: Dp): Modifier = layout { measurab
     )
     layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
 }
+
+/** Seek bar and times: the only part of the player that reads the position on every tick. */
+@Composable
+private fun SeekBar(positionState: State<Long>, durationState: State<Long>, onSeekTo: (Long) -> Unit) {
+    var draggingPosition by remember { mutableStateOf<Float?>(null) }
+    val displayPosMs = draggingPosition?.toLong() ?: positionState.value
+    val maxDuration = durationState.value.coerceAtLeast(1L)
+    Slider(
+        value = displayPosMs.toFloat().coerceIn(0f, maxDuration.toFloat()),
+        onValueChange = { draggingPosition = it },
+        onValueChangeFinished = {
+            draggingPosition?.let { onSeekTo(it.toLong()) }
+            draggingPosition = null
+        },
+        valueRange = 0f..maxDuration.toFloat(),
+        colors = SliderDefaults.colors(
+            thumbColor = TextPrimary,
+            activeTrackColor = PurpleGlow,
+            inactiveTrackColor = ObsidianBorder
+        ),
+        modifier = Modifier.semantics {
+            stateDescription = "${formatTimeMs(displayPosMs)} of ${formatTimeMs(maxDuration)}"
+        }
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(formatTimeMs(displayPosMs), style = MaterialTheme.typography.bodySmall)
+        Text(formatTimeMs(maxDuration), style = MaterialTheme.typography.bodySmall)
+    }
+}
+

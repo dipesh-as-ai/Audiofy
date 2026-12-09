@@ -59,15 +59,17 @@ class LyricsClientTest {
     fun `stretches synced lyrics to fit a sped-up version`() {
         val lines = listOf(LrcLine(10_000, "a"), LrcLine(100_000, "b"))
         // Original 200 s, Nightcore 160 s -> timings shrink by 0.8
-        val scaled = LyricsClient.scaleToDuration(lines, 200_000, 160_000)
+        val scaled = LyricsClient.scaleToDuration(lines, 200_000, 160_000, speedVariant = true)
         assertEquals(listOf(8_000L, 80_000L), scaled.map { it.timeMs })
+        // Not a sped-up upload (a video with an intro, a radio edit): timings stay
+        assertEquals(lines, LyricsClient.scaleToDuration(lines, 200_000, 160_000, speedVariant = false))
     }
 
     @Test
     fun `leaves timings alone when durations already match or differ wildly`() {
         val lines = listOf(LrcLine(10_000, "a"))
-        assertEquals(lines, LyricsClient.scaleToDuration(lines, 200_000, 203_000))
-        assertEquals(lines, LyricsClient.scaleToDuration(lines, 200_000, 60_000))
+        assertEquals(lines, LyricsClient.scaleToDuration(lines, 200_000, 203_000, speedVariant = true))
+        assertEquals(lines, LyricsClient.scaleToDuration(lines, 200_000, 60_000, speedVariant = true))
     }
 
     @Test
@@ -109,4 +111,30 @@ class LyricsClientTest {
     }
 
     private fun obj(s: String): JsonObject = json.parseToJsonElement(s).jsonObject
+
+    @Test
+    fun `lyrics of another song with the same name, or another artist, are never picked`() {
+        val candidates = listOf(
+            obj("""{"trackName": "Stay", "artistName": "Rihanna", "duration": 240, "syncedLyrics": "[00:01.00] rihanna"}"""),
+            obj("""{"trackName": "Stay", "artistName": "The Kid LAROI & Justin Bieber", "duration": 141, "syncedLyrics": "[00:01.00] laroi"}"""),
+            obj("""{"trackName": "Peaches", "artistName": "Justin Bieber", "duration": 198, "syncedLyrics": "[00:01.00] peaches"}""")
+        )
+        val best = LyricsClient.pickLrcCandidate(candidates, 141_000, "Stay", "Justin Bieber")
+        assertEquals("[00:01.00] laroi", best?.get("syncedLyrics")?.toString()?.trim('"'))
+        assertEquals(null, LyricsClient.pickLrcCandidate(candidates, 141_000, "Stay", "Some Other Singer"))
+    }
+
+    @Test
+    fun `a length far from ours is another recording, unless ours is sped up`() {
+        val c = listOf(obj("""{"trackName": "Kesariya", "artistName": "Arijit Singh", "duration": 268, "syncedLyrics": "[00:01.00] x"}"""))
+        assertEquals(null, LyricsClient.pickLrcCandidate(c, 200_000, "Kesariya", "Arijit Singh"))
+        assertEquals(268_000L, LyricsClient.pickLrcCandidate(c, 200_000, "Kesariya", "Arijit Singh", speedVariant = true)?.let { LyricsClient.durationOf(it) })
+    }
+
+    @Test
+    fun `captions are wanted in the song's own language`() {
+        assertEquals(listOf("ko"), LyricsClient.captionLanguages(com.audiofy.app.data.recs.SongCategory.KPOP))
+        assertEquals(listOf("hi"), LyricsClient.captionLanguages(com.audiofy.app.data.recs.SongCategory.HINDI))
+        assertEquals(emptyList<String>(), LyricsClient.captionLanguages(com.audiofy.app.data.recs.SongCategory.OTHER))
+    }
 }

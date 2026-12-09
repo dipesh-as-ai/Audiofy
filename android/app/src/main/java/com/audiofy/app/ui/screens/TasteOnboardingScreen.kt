@@ -1,5 +1,7 @@
 package com.audiofy.app.ui.screens
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.disabled
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +48,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.audiofy.app.data.taste.MusicTaste
 import com.audiofy.app.data.taste.StarterArtists
-import com.audiofy.app.data.taste.TasteGroup
 import com.audiofy.app.data.taste.TasteOption
 import com.audiofy.app.ui.glass.AquaBackground
 import com.audiofy.app.ui.glass.BubbleAvatar
@@ -54,8 +55,8 @@ import com.audiofy.app.ui.glass.GlassPill
 import com.audiofy.app.ui.theme.Aqua
 
 /**
- * "What do you listen to?": shown once on first open (and from Settings). Step 1 picks languages and
- * genres, step 2 a few artists from those. Both steps can be skipped; nothing is required.
+ * "Which languages do you listen to?": shown once on first open (and from Settings). Step 1 picks
+ * languages, step 2 a few artists in them. Suggestions then stay in those languages. Skip is allowed.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -72,8 +73,11 @@ fun TasteOnboardingScreen(
 ) {
     val palette = Aqua
     var step by rememberSaveable { mutableStateOf(1) }
-    var options by remember { mutableStateOf(initial.options) }
-    var artists by remember { mutableStateOf(initial.artists.toSet()) }
+    // Saved across rotation (a plain remember lost the picks, and Done then saved nothing)
+    var optionNames by rememberSaveable { mutableStateOf(initial.options.map { it.name }) }
+    var artistList by rememberSaveable { mutableStateOf(initial.artists) }
+    val options: Set<TasteOption> = optionNames.mapNotNullTo(LinkedHashSet()) { n -> TasteOption.entries.firstOrNull { it.name == n } }
+    val artists: Set<String> = artistList.toSet()
     val suggested = remember(options) { (initial.artists + StarterArtists.forTaste(options)).distinct() }
 
     BackHandler(enabled = step == 2) { step = 1 }
@@ -100,7 +104,7 @@ fun TasteOnboardingScreen(
 
             Column(Modifier.padding(horizontal = 22.dp)) {
                 Text(
-                    text = if (step == 1) "What do you listen to?" else "Pick a few artists you like",
+                    text = if (step == 1) "Which languages do you listen to?" else "Pick a few artists you like",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = palette.textPrimary
@@ -108,7 +112,7 @@ fun TasteOnboardingScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = if (step == 1) {
-                        "Choose as many as you like. Your Home, Explore and Search start from this, then learn from what you play."
+                        "Pick one or more. Home, Explore and the songs that play next stay in these languages."
                     } else {
                         "Tap the ones you love. You can skip this."
                     },
@@ -123,22 +127,16 @@ fun TasteOnboardingScreen(
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
                     ) {
-                        TasteGroup.entries.forEach { group ->
-                            Text(
-                                group.label,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.textPrimary,
-                                modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 10.dp)
-                            )
+                        run {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                TasteOption.inGroup(group).forEach { opt ->
+                                TasteOption.entries.forEach { opt ->
                                     val on = opt in options
                                     GlassPill(
                                         text = opt.label,
-                                        onClick = { options = if (on) options - opt else options + opt },
+                                        onClick = { optionNames = TasteOption.entries.filter { it in (if (on) options - opt else options + opt) }.map { it.name } },
                                         selected = on,
                                         icon = if (on) Icons.Rounded.Check else null,
                                         height = 42.dp
@@ -161,7 +159,7 @@ fun TasteOnboardingScreen(
                                 BubbleAvatar(
                                     imageUrl = artistImages[imageKey(name)],
                                     name = name,
-                                    onClick = { artists = if (on) artists - name else artists + name },
+                                    onClick = { artistList = if (on) artistList - name else artistList + name },
                                     size = 84.dp,
                                     modifier = Modifier.alpha(if (on || artists.isEmpty()) 1f else 0.75f)
                                 )
@@ -208,7 +206,10 @@ fun TasteOnboardingScreen(
                     },
                     selected = true,
                     height = 50.dp,
-                    modifier = Modifier.fillMaxWidth().alpha(if (step == 1 && options.isEmpty()) 0.5f else 1f)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (step == 1 && options.isEmpty()) 0.5f else 1f)
+                        .semantics { if (step == 1 && options.isEmpty()) disabled() }
                 )
             }
         }

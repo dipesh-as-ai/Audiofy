@@ -1,5 +1,6 @@
 package com.audiofy.app.ui.screens
 
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import com.audiofy.app.ui.components.AboutRow
 import com.audiofy.app.data.feedback.FeedbackType
@@ -304,7 +305,7 @@ fun SettingsScreen(
                     Text("Your music taste", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        tasteSummary.ifBlank { "Not set. Pick languages, genres and artists for better picks." },
+                        tasteSummary.ifBlank { "Not set. Pick your languages and artists for better picks." },
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -351,6 +352,20 @@ fun SettingsScreen(
                             repeat(3 - themes.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
+                }
+                Spacer(Modifier.height(14.dp))
+                // Less motion: calmer backgrounds, no animated water (also helps battery)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = reduceEffects, role = Role.Switch, onValueChange = onReduceEffectsChange),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Reduce effects", style = MaterialTheme.typography.titleMedium)
+                        Text("Less motion and glow. Easier on the eyes and the battery.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = reduceEffects, onCheckedChange = null)
                 }
             }
         }

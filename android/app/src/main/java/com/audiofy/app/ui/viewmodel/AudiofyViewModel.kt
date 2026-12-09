@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.audiofy.app.data.search.SmartSearch
+import com.audiofy.app.data.search.TextMatch
 import com.audiofy.app.data.taste.MusicTaste
 import com.audiofy.app.data.recs.CategoryFeedRepository
 import com.audiofy.app.data.recs.CategoryFeedState
@@ -121,7 +122,12 @@ data class OnlineSearchUiState(
     val query: String = "",
     val isSearching: Boolean = false,
     val results: OnlineSearchResults? = null,
-    val error: String? = null
+    /** Something went wrong (shown in red with the reason). */
+    val error: String? = null,
+    /** Nothing found: not an error, shown as a plain note. */
+    val emptyMessage: String? = null,
+    /** Songs already on the phone / in the library that match (shown first). */
+    val localMatches: List<TrackEntity> = emptyList()
 )
 
 @Immutable
@@ -424,21 +430,7 @@ class AudiofyViewModel @Inject constructor(
                     } else {
                         preferences.incrementSongsPlayed()
                         refreshReviewPrompt()
-                        _lyricsState.value = LyricsUiState(isLoading = true, payload = null)
-                        val key = track.spotifyTrackId?.takeIf { it.isNotBlank() } ?: track.trackId
-                        val payload = runCatching {
-                            lyricsClient.fetchLyrics(
-                                trackKey = key,
-                                title = track.title,
-                                artist = track.artist,
-                                durationMs = track.durationMs,
-                                videoIdHint = listOf(track.trackId, track.spotifyTrackId.orEmpty())
-                                    .firstOrNull { it.startsWith("yt_") && it.length == 14 }
-                                    ?.removePrefix("yt_")
-                                    ?: YouTubeAudioResolver.extractVideoId(track.filePath)
-                            )
-                        }.getOrNull()
-                        _lyricsState.value = LyricsUiState(isLoading = false, payload = payload)
+                        loadLyrics(track, forceRefresh = false)
                     }
                 }
         }
@@ -937,10 +929,41 @@ class AudiofyViewModel @Inject constructor(
         }
     }
 
+    private suspend fun loadLyrics(track: TrackEntity, forceRefresh: Boolean) {
+        _lyricsState.value = LyricsUiState(isLoading = true, payload = null)
+        val key = track.spotifyTrackId?.takeIf { it.isNotBlank() } ?: track.trackId
+        val payload = runCatching {
+            lyricsClient.fetchLyrics(
+                trackKey = key,
+                title = track.title,
+                artist = track.artist,
+                durationMs = track.durationMs,
+                videoIdHint = listOf(track.trackId, track.spotifyTrackId.orEmpty())
+                    .firstOrNull { it.startsWith("yt_") && it.length == 14 }
+                    ?.removePrefix("yt_")
+                    ?: YouTubeAudioResolver.extractVideoId(track.filePath),
+                forceRefresh = forceRefresh
+            )
+        }.getOrNull()
+        // Still the same song? (the user may have skipped while we looked)
+        if (playbackState.value.currentTrack?.trackId == track.trackId) {
+            _lyricsState.value = LyricsUiState(isLoading = false, payload = payload)
+        }
+    }
+
+    /** "Wrong lyrics?": forget the saved lyrics of the playing song and look again. */
+    fun refetchLyrics() {
+        val track = playbackState.value.currentTrack ?: return
+        viewModelScope.launch { loadLyrics(track, forceRefresh = true) }
+    }
+
     fun deletePlaylist(playlistId: String) {
         viewModelScope.launch {
-            repository.deletePlaylist(playlistId)
-            _uiMessages.tryEmit("Playlist deleted")
+            if (repository.deletePlaylist(playlistId)) {
+                _uiMessages.tryEmit("Playlist deleted")
+            } else {
+                _uiMessages.tryEmit("Liked Songs can't be deleted")
+            }
         }
     }
 
@@ -1163,6 +1186,10 @@ class AudiofyViewModel @Inject constructor(
         _spotifyPreview.value = SpotifyPreviewState.Idle
         // An explicit search shows its query in the field; while typing, the field keeps the raw text
         if (!debounce) _onlineSearchState.value = _onlineSearchState.value.copy(query = query)
+        // Songs you already have come first, straight away (no network needed)
+        val local = TextMatch.filter(allTracks.value, query) { listOf(it.title, it.artist, it.album) }
+            .distinctBy { it.trackId }.take(LOCAL_MATCHES)
+        _onlineSearchState.value = _onlineSearchState.value.copy(localMatches = local)
         songsSearchJob = viewModelScope.launch {
             runLiveSearch(
                 query = query,
@@ -1242,19 +1269,20 @@ class AudiofyViewModel @Inject constructor(
         if (debounce) kotlinx.coroutines.delay(LIVE_SEARCH_DEBOUNCE_MS)
         val key = query.lowercase()
         cache.get(key)?.let { cached ->
-            state.value = state.value.copy(isSearching = false, results = cached, error = noResultsError(cached, query))
+            state.value = state.value.copy(isSearching = false, results = cached, error = null, emptyMessage = noResultsError(cached, query))
             return
         }
-        state.value = state.value.copy(isSearching = true, error = null)
+        state.value = state.value.copy(isSearching = true, error = null, emptyMessage = null)
         try {
             val res = search(query)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (res.tracks.isNotEmpty() || res.playlists.isNotEmpty() || res.albums.isNotEmpty()) cache.put(key, res)
-            state.value = state.value.copy(isSearching = false, results = res, error = noResultsError(res, query))
+            state.value = state.value.copy(isSearching = false, results = res, error = null, emptyMessage = noResultsError(res, query))
         } catch (c: kotlinx.coroutines.CancellationException) {
             throw c // a newer keystroke took over: never write stale results
         } catch (e: Exception) {
-            state.value = state.value.copy(isSearching = false, error = e.message ?: "Search failed")
+            // A friendly reason, not the raw exception text
+            state.value = state.value.copy(isSearching = false, error = "Couldn't search right now. Check your connection and try again.")
         }
     }
 
@@ -1586,6 +1614,7 @@ private const val LIVE_SEARCH_DEBOUNCE_MS = 350L
 private const val SUGGESTION_DEBOUNCE_MS = 200L
 private const val LIVE_SEARCH_MIN_CHARS = 2
 private const val CATEGORY_ROW_PREFIX = "chip_"
+private const val LOCAL_MATCHES = 5
 
 /** Row id of an Explore category's "View all" page. */
 fun exploreCategoryRowId(category: ExploreCategory) = CATEGORY_ROW_PREFIX + category.name

@@ -7,6 +7,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import com.audiofy.app.data.importer.StreamUrlCache
 import com.audiofy.app.data.importer.YouTubeAudioResolver
 import com.audiofy.app.data.stream.StreamTracks
+import kotlinx.coroutines.launch
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -28,6 +29,26 @@ class StreamResolver @Inject constructor(
             expectedDurationMs = info.durationMs,
             directSourceUrl = info.sourceUrl.ifBlank { null }
         ).streamUrl
+
+    private val prefetchScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    private val inFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Finds the audio link of a streamed song ahead of time (the next song in the queue), so it starts
+     * at once instead of after a few seconds of looking it up. Errors are ignored: playback looks again.
+     */
+    fun prefetch(contentUri: String?) {
+        if (contentUri == null || !StreamTracks.isStreamUri(contentUri)) return
+        val info = StreamTracks.parse(contentUri) ?: return
+        if (!inFlight.add(contentUri)) return
+        prefetchScope.launch {
+            try {
+                runCatching { resolve(info) }
+            } finally {
+                inFlight.remove(contentUri)
+            }
+        }
+    }
 
     /** Drops the cached link of a stream that failed, so a retry fetches a fresh one. */
     fun invalidate(contentUri: String) {

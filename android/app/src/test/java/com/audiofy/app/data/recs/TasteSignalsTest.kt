@@ -79,13 +79,12 @@ class TasteSignalsTest {
     @Test
     fun `a picked taste ends the cold start and its artists fade as listening grows`() {
         val taste = TasteSignals(
-            chosenArtists = listOf("Arijit Singh"), chosenLanguages = setOf(SongCategory.HINDI), chosenGenres = listOf(ExploreCategory.ROMANCE)
+            chosenArtists = listOf("Arijit Singh"), chosenLanguages = setOf(SongCategory.HINDI)
         )
         val fresh = build(extra = taste)
         assertFalse(fresh.isColdStart)
         assertEquals(listOf("Arijit Singh"), fresh.topArtists)
         assertEquals(listOf(SongCategory.HINDI), fresh.categories)
-        assertEquals(listOf(ExploreCategory.ROMANCE), fresh.chosenGenres)
 
         val heavyListener = build(
             library = (1..60).map { track("dl_$it", "Song $it", "Other $it", TrackSource.YOUTUBE_IMPORT) },
@@ -123,5 +122,48 @@ class TasteSignalsTest {
         )
         val scored = RecommendationRanker.score(listOf(cand("Kpop Song", SongCategory.KPOP), cand("Punjabi Song", SongCategory.PUNJABI)), profile, emptySet(), emptySet())
         assertEquals("Punjabi Song", scored.first().candidate.title)
+    }
+
+    // ---- 2.4.3: rows only in your languages ----
+
+    private fun rec(title: String, artist: String, cat: SongCategory?, source: String = "cat:x", origin: String = RecCandidate.CATEGORY) = RecCandidate(
+        videoId = title.padEnd(11, 'x').take(11), title = title, artist = artist, durationMs = 200_000,
+        origin = origin, sourceKey = source, rank = 0, category = cat?.name, official = true
+    )
+
+    @Test
+    fun `rows keep only songs in your languages, songs like the playing one may share its language`() {
+        val profile = build(extra = TasteSignals(chosenLanguages = setOf(SongCategory.HINDI)))
+        val scored = RecommendationRanker.score(
+            listOf(
+                rec("Kesariya", "Arijit Singh", SongCategory.HINDI),
+                rec("Blinding Lights", "The Weeknd", SongCategory.ENGLISH),
+                rec("Starboy", "The Weeknd", null, source = "now_seed", origin = RecCandidate.RADIO),
+                rec("Xyzzy", "New Singer", SongCategory.HINDI),
+                rec("Qwerty", "Other Singer", null)
+            ),
+            profile, emptySet(), emptySet(),
+            allowed = setOf(TasteLanguage.HINDI),
+            seedLanguages = mapOf("now_seed" to TasteLanguage.INTERNATIONAL)
+        )
+        // English is dropped; a song whose language can't be told stays, ranked below the rest
+        assertEquals(setOf("Kesariya", "Starboy", "Xyzzy", "Qwerty"), scored.map { it.candidate.title }.toSet())
+        assertEquals("Qwerty", scored.last().candidate.title)
+    }
+
+    @Test
+    fun `the same song from two uploaders shows once, and songs you heard never come back`() {
+        val heard = listOf(listen("t_x", "Tum Hi Ho", "Arijit Singh"))
+        val profile = build(events = heard, extra = TasteSignals(chosenLanguages = setOf(SongCategory.HINDI)))
+        val scored = RecommendationRanker.score(
+            listOf(
+                rec("Kesariya", "Arijit Singh", SongCategory.HINDI),
+                rec("Kesariya (From \"Brahmastra\")", "Pritam, Arijit Singh", SongCategory.HINDI),
+                rec("Tum Hi Ho (From \"Aashiqui 2\")", "Mithoon, Arijit Singh", SongCategory.HINDI)
+            ),
+            profile, emptySet(), emptySet()
+        )
+        assertEquals(1, scored.size)
+        assertTrue(scored.single().candidate.title.startsWith("Kesariya"))
     }
 }

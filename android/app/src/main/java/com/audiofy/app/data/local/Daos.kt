@@ -277,6 +277,10 @@ interface DownloadDao {
     @Query("UPDATE download_jobs SET status = :status, progressPercent = :progress, errorMessage = :error WHERE jobId = :jobId")
     suspend fun updateProgress(jobId: String, status: DownloadStatus, progress: Int, error: String? = null)
 
+    /** Progress while downloading only: a late update can never overwrite a finished or failed job. */
+    @Query("UPDATE download_jobs SET progressPercent = :progress WHERE jobId = :jobId AND status = 'DOWNLOADING'")
+    suspend fun updateDownloadingProgress(jobId: String, progress: Int)
+
     @Query("UPDATE download_jobs SET status = :status, progressPercent = 100, outputFilePath = :outputPath, errorMessage = NULL WHERE jobId = :jobId")
     suspend fun markCompleted(jobId: String, status: DownloadStatus, outputPath: String)
 

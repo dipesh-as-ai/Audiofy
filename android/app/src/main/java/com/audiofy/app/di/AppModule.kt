@@ -37,7 +37,8 @@ object AppModule {
             // (schemas are exported to app/schemas for MigrationTestHelper).
             .addMigrations(AudiofyDatabase.MIGRATION_2_3, AudiofyDatabase.MIGRATION_3_4)
             .fallbackToDestructiveMigrationFrom(1)
-            .fallbackToDestructiveMigrationOnDowngrade()
+            // No wipe on downgrade: installing an older APK over a newer one must never erase every
+            // playlist and like. (Releases only move forward, so the schema never goes back.)
             .build()
 
     @Provides

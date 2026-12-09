@@ -60,8 +60,11 @@ object CategoryPicker {
         resultsPerQuery: List<List<RadioCandidate>>,
         notInterested: Set<String>,
         favouriteArtists: List<String>,
-        max: Int
+        max: Int,
+        /** Songs you have or played lately: a chip shows songs new to you. */
+        skip: OwnedSongs = OwnedSongs(emptySet(), emptySet())
     ): List<RadioCandidate> {
+        val avoided = NotInterested.avoidedArtists(notInterested)
         val favourites = favouriteArtists.mapTo(HashSet()) { RecKeys.primaryArtistKey(it) }
         val seenVideos = HashSet<String>()
         val seenTitles = HashSet<String>()
@@ -72,8 +75,9 @@ object CategoryPicker {
             for (list in resultsPerQuery) {
                 val c = list.getOrNull(i) ?: continue
                 if (!keep(category, c)) continue
-                if (RecKeys.songKey(c.title, c.artist) in notInterested) continue
-                val titles = SongVariants.titleKeys(c.title)
+                if (NotInterested.blocks(c.title, c.artist, notInterested, avoided)) continue
+                if (c.videoId in skip.videoIds || RecKeys.songKey(c.title, c.artist) in skip.songKeys) continue
+                val titles = SongVariants.songKeys(c.title, c.artist)
                 if (c.videoId in seenVideos || titles.any { it in seenTitles }) continue
                 if (category.language != null && SongCategories.resolve(c.title, c.artist, category.language) != category.language) continue
                 val artist = RecKeys.primaryArtistKey(c.artist)

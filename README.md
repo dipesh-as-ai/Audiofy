@@ -24,7 +24,7 @@ Website: **https://dipesh-as-ai.github.io/Audiofy/** · All versions, release no
 
 ## Features
 
-- **Starts from your taste:** on first open, pick what you listen to (Bollywood, Punjabi, English, K-Pop, Hip-Hop, Lo-fi, Romance and more) and a few favourite artists. Home, Explore and Search use it from day one, then learn from what you play. Change it any time in Settings
+- **Starts from your taste:** on first open, pick your languages (Hindi / Bollywood, Punjabi, South Indian, International / English, K-Pop, Japanese / Anime) and a few favourite artists. Recommendations and the songs that play next stay in your languages, plus the ones you mostly listen to. Change it any time in Settings
 - **Home made for you:** your 6 most-played playlists on top (Liked Songs first), then *Made for you*, *New songs for you* from your favourite artists, and songs like the ones you played
 - **No slop:** karaoke, type beats, hour-long loops, jukeboxes, reactions, ringtones, Shorts and slowed/sped-up copies never show up in recommendations
 - **Stream any song:** play it right away without downloading. Heart it, add it to any playlist, or download it whenever you like
@@ -34,7 +34,10 @@ Website: **https://dipesh-as-ai.github.io/Audiofy/** · All versions, release no
 - **Search that knows you:** half-typed words complete to what people mean ("peo" finds "People"), unrelated results drop out, and your favourite artists, past searches and picks come first
 - **Whole playlists, one tap:** paste a link and every track downloads in parallel (up to 5 at once)
 - **Offline library:** files land in `Music/Audiofy`, organized by playlist, fully tagged
-- **Playlists tab:** make your own playlists, drag songs into any order, and play or shuffle in one tap
+- **Your Library:** your playlists, All songs, Downloaded, On this phone, and browsing by artist and album. Make your own playlists, drag songs into any order, and play or shuffle in one tap
+- **Search that checks your library first:** songs already on your phone show at the top, and Hinglish spellings or small typos ("kesaria", "arjit") still find the song
+- **Plays well offline:** recently streamed songs are kept on the phone (up to 512 MB), and with no connection playback waits instead of skipping
+- **Lyrics you can trust:** only lyrics of the exact song and artist, in the song's own language; tap refresh if they're ever wrong
 - **Share playlists and songs:** send a link, and your friend gets the exact same songs in one tap
 - **Updates inside the app:** one tap downloads, checks and installs the newest version
 - **Lyrics for almost every song:** synced lyrics that scroll with the music, even for sped-up and Nightcore versions

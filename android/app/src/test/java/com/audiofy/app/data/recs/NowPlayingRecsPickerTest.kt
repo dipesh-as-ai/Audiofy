@@ -84,4 +84,23 @@ class NowPlayingRecsPickerTest {
         )
         assertEquals(listOf("Original", "Sped up"), versions.map { it.label })
     }
+
+    @Test
+    fun `similar songs keep to your languages plus the playing song's`() {
+        val hindiSeed = RecSeed("seedvideo09", "Kesariya", "Arijit Singh")
+        val picked = NowPlayingRecsPicker.similar(
+            hindiSeed,
+            listOf(c("Blinding Lights", "The Weeknd"), c("Apna Bana Le", "Arijit Singh"), c("Brown Munde", "AP Dhillon"), c("Xyzzy", "New Singer")),
+            selected = setOf(TasteLanguage.HINDI)
+        )
+        assertEquals(listOf("Apna Bana Le", "Xyzzy"), picked.map { it.title })
+        // Playing an English song: English songs are welcome next to your Hindi ones
+        val englishSeed = RecSeed("seedvideo10", "Starboy", "The Weeknd")
+        val forEnglish = NowPlayingRecsPicker.similar(
+            englishSeed,
+            listOf(c("Blinding Lights", "The Weeknd"), c("Dynamite", "BTS"), c("Apna Bana Le", "Arijit Singh")),
+            selected = setOf(TasteLanguage.HINDI)
+        )
+        assertEquals(listOf("Blinding Lights", "Apna Bana Le"), forEnglish.map { it.title })
+    }
 }

@@ -31,5 +31,12 @@ jobs:
           git config user.name "audiofy-metrics-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add metrics/
-          git diff --cached --quiet || git commit -m "metrics: daily snapshot $(date -u +%F)"
-          git push
+          git diff --cached --quiet && exit 0
+          git commit -m "metrics: daily snapshot $(date -u +%F)"
+          # Someone may have pushed since checkout: rebase onto it instead of failing (or forcing)
+          for attempt in 1 2 3; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0
+            sleep $((attempt * 10))
+          done
+          echo "Could not push the snapshot after 3 tries" >&2
+          exit 1

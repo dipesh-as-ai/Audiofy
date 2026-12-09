@@ -1,5 +1,12 @@
 package com.audiofy.app.ui.screens
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Download
+import com.audiofy.app.data.model.TrackSource
+import com.audiofy.app.data.model.AlbumSummary
+import com.audiofy.app.data.model.ArtistSummary
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -163,7 +170,10 @@ fun YourLibraryScreen(
     /** Play bubble / menu on a playlist row: (playlistId, shuffle). Hidden when null. */
     onPlayPlaylist: ((String, Boolean) -> Unit)? = null,
     /** Play bubble / menu on "All songs": (shuffle). Hidden when null. */
-    onPlayAllSongs: ((Boolean) -> Unit)? = null
+    onPlayAllSongs: ((Boolean) -> Unit)? = null,
+    /** Browse by artist / album (opens that artist's or album's songs). */
+    artists: List<ArtistSummary> = emptyList(),
+    albums: List<AlbumSummary> = emptyList()
 ) {
     var kind by rememberSaveable { mutableStateOf<LibraryKind?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -173,10 +183,17 @@ fun YourLibraryScreen(
 
     val entries = remember(playlists) { LibrarySorter.build(playlists) }
     val shown = remember(entries, kind, query, sort) { LibrarySorter.filterAndSort(entries, kind, query, sort) }
-    // The one default collection: every song on the phone, downloaded or not.
-    val pinned = listOf(
-        PinnedCollection("all", "All songs", allTracks.size, Icons.Rounded.LibraryMusic)
+    // Default collections: every song, then downloaded ones and the phone's own music
+    val downloadedCount = remember(allTracks) {
+        allTracks.count { it.source != TrackSource.LOCAL_STORAGE && it.source != TrackSource.STREAM }
+    }
+    val onPhoneCount = remember(allTracks) { allTracks.count { it.source == TrackSource.LOCAL_STORAGE } }
+    val pinned = listOfNotNull(
+        PinnedCollection("all", "All songs", allTracks.size, Icons.Rounded.LibraryMusic),
+        PinnedCollection("downloads", "Downloaded", downloadedCount, Icons.Rounded.Download).takeIf { downloadedCount > 0 },
+        PinnedCollection("local", "On this phone", onPhoneCount, Icons.Rounded.PhoneAndroid).takeIf { onPhoneCount > 0 }
     ).filter { kind == null && query.isBlank() }
+    val browse = kind == null && query.isBlank()
 
     val open: (LibraryEntry) -> Unit = { e -> onOpenPlaylist(e.key.substringAfter(':')) }
     val playEntry: ((LibraryEntry, Boolean) -> Unit)? = onPlayPlaylist?.let { play -> { e, shuffle -> play(e.key.substringAfter(':'), shuffle) } }
@@ -262,7 +279,12 @@ fun YourLibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 items(pinned, key = { "pin_${it.type}" }) { p ->
-                    PinnedGridTile(p, onPlay = playPinned?.let { { it(false) } }) { onOpenCollection(p.type, p.type, p.title) }
+                    PinnedGridTile(p, onPlay = playPinned?.takeIf { p.type == "all" }?.let { { it(false) } }) { onOpenCollection(p.type, p.type, p.title) }
+                }
+                if (browse && (artists.isNotEmpty() || albums.isNotEmpty())) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "browse") {
+                        BrowseRows(artists, albums, onOpenCollection)
+                    }
                 }
                 items(shown, key = { it.key }) { e ->
                     EntryGridTile(e, onPlay = playEntry?.let { play -> { play(e, false) } }) { open(e) }
@@ -279,7 +301,7 @@ fun YourLibraryScreen(
                         title = p.title,
                         seed = p.type.hashCode(),
                         onClick = { onOpenCollection(p.type, p.type, p.title) },
-                        onPlay = playPinned,
+                        onPlay = playPinned?.takeIf { p.type == "all" },
                         art = { PinnedTile(p, Modifier.size(66.dp)) },
                         subtitle = {
                             Icon(Icons.Outlined.PushPin, contentDescription = "Pinned", tint = palette.textSecondary, modifier = Modifier.size(15.dp))
@@ -287,6 +309,9 @@ fun YourLibraryScreen(
                             Text("Collection  •  ${p.count} songs", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 1)
                         }
                     )
+                }
+                if (browse && (artists.isNotEmpty() || albums.isNotEmpty())) {
+                    item(key = "browse") { BrowseRows(artists, albums, onOpenCollection) }
                 }
                 items(shown, key = { it.key }) { e ->
                     LibraryCard(
@@ -434,3 +459,46 @@ private fun EntryGridTile(e: LibraryEntry, onPlay: (() -> Unit)?, onClick: () ->
         Text(e.subtitle, style = MaterialTheme.typography.bodySmall, color = Aqua.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** Browse the library by artist and by album: two rows of tiles, each opening that artist's / album's songs. */
+@Composable
+private fun BrowseRows(
+    artists: List<ArtistSummary>,
+    albums: List<AlbumSummary>,
+    onOpenCollection: (type: String, value: String, label: String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (artists.isNotEmpty()) {
+            Text("Artists", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(artists.take(30), key = { "artist_${it.artistName}" }) { a ->
+                    Column(Modifier.width(96.dp)) {
+                        ArtTile(
+                            artUri = a.artworkUri, contentDescription = a.artistName, modifier = Modifier.size(96.dp),
+                            corner = 48.dp, seed = a.artistName.hashCode(),
+                            onClick = { onOpenCollection("artist", a.artistName, a.artistName) }
+                        )
+                        Text(a.artistName, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        if (albums.isNotEmpty()) {
+            Text("Albums", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(albums.take(30), key = { "album_${it.albumName}_${it.artistName}" }) { a ->
+                    Column(Modifier.width(112.dp)) {
+                        ArtTile(
+                            artUri = a.artworkUri, contentDescription = a.albumName, modifier = Modifier.size(112.dp),
+                            corner = 16.dp, seed = a.albumName.hashCode(),
+                            onClick = { onOpenCollection("album", a.albumName, a.albumName) }
+                        )
+                        Text(a.albumName, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(a.artistName, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+

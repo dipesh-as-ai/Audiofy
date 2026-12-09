@@ -225,17 +225,24 @@ class AudiofyRepository @Inject constructor(
         trackDao.deleteTracksByIds(trackIds)
     }
 
-    suspend fun deletePlaylist(playlistId: String) {
+    /** Deletes a playlist (its songs stay in the library). Liked Songs is never deleted: returns false. */
+    suspend fun deletePlaylist(playlistId: String): Boolean {
+        val playlist = playlistDao.getPlaylistById(playlistId)
+        if (playlist != null && isLikedSongs(playlist.name)) return false
         playlistDao.deletePlaylist(playlistId)
         pruneOrphanStreams()
+        return true
     }
+
+    fun isLikedSongs(name: String): Boolean = name.equals(LIKED_SONGS, ignoreCase = true)
 
     suspend fun clearCompletedDownloads() {
         downloadDao.clearCompleted()
     }
 }
 
-private const val LIKED_SONGS = "Liked Songs"
+/** The heart's playlist. It can't be deleted (that would wipe every like). */
+const val LIKED_SONGS = "Liked Songs"
 private const val LISTEN_HISTORY_MS = 180L * 24 * 60 * 60 * 1000
 
 /** Two tracks are the same song if they share an id (ignoring stream/download prefixes) or title + artist. */

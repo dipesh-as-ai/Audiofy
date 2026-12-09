@@ -85,15 +85,20 @@ class ExploreCategoryTest {
     @Test
     fun `explore feed skips a song already shown by another uploader`() {
         val picked = ExploreFeedPicker.pick(
-            listOf(c("Moonlight", "Some Fan Channel"), c("SAD!", "XXXTENTACION")),
+            listOf(
+                c("Moonlight (Official Audio)", "XXXTENTACION - Topic"),
+                c("Moonlight", "Ariana Grande"), // a different song with the same name stays
+                c("SAD!", "XXXTENTACION")
+            ),
             shownVideos = emptySet(),
             shownSongs = emptySet(),
             owned = OwnedSongs(emptySet(), emptySet()),
             notInterested = emptySet(),
             max = 10,
-            shownTitles = setOf("moonlight")
+            shownTitles = com.audiofy.app.data.finder.SongVariants.songKeys("Moonlight", "XXXTENTACION")
         )
-        assertEquals(listOf("SAD!"), picked.map { it.title })
+        assertEquals(listOf("Moonlight", "SAD!"), picked.map { it.title })
+        assertEquals("Ariana Grande", picked.first().artist)
     }
 
     @Test

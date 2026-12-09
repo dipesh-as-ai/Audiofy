@@ -1,6 +1,9 @@
 package com.audiofy.app.data.storage
 
+import android.Manifest
 import android.content.ContentValues
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -121,13 +124,23 @@ class MediaStoreWriter @Inject constructor(
                 sizeBytes = sourceTempFile.length()
             )
         } else {
+            // Android 8–9 write with the File API: without storage access this fails with a bare EACCES
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                throw IllegalStateException("Allow storage access for Audiofy (Settings → Apps → Audiofy → Permissions) to save downloads.")
+            }
             @Suppress("DEPRECATION")
             val baseDir = Environment.getExternalStoragePublicDirectory(
                 if (isMp4VideoFallback) Environment.DIRECTORY_DOWNLOADS else Environment.DIRECTORY_MUSIC
             )
             val targetDir = File(baseDir, "Audiofy/$cleanFolder").apply { mkdirs() }
-            val destFile = File(targetDir, cleanFile)
-            sourceTempFile.copyTo(destFile, overwrite = true)
+            // Never overwrite a file that is already there (it may be someone else's song with the same name)
+            var destFile = File(targetDir, cleanFile)
+            var n = 2
+            while (destFile.exists()) {
+                destFile = File(targetDir, "${cleanFilename(fileNameWithoutExt)} ($n).$cleanExt")
+                n++
+            }
+            sourceTempFile.copyTo(destFile, overwrite = false)
 
             val mime = when (cleanExt) {
                 "mp4" -> "video/mp4"

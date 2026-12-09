@@ -1,5 +1,11 @@
 package com.audiofy.app.data.importer
 
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import com.audiofy.app.data.recs.RecKeys
 import android.content.Context
 import android.net.Uri
 import com.audiofy.app.data.local.DownloadDao
@@ -30,7 +36,17 @@ class DownloadProcessor @Inject constructor(
     private val audioTagger: AudioTagger,
     private val mediaStoreWriter: MediaStoreWriter
 ) {
+    /**
+     * One download per song at a time: the same song in two playlists imported together (or a double
+     * tap) waits for the first copy and then reuses it, instead of downloading it twice.
+     */
     suspend fun processJob(job: DownloadJobEntity, ioScope: CoroutineScope) {
+        val key = RecKeys.songKey(job.title, job.artist)
+        val lock = songLocks.computeIfAbsent(key) { Mutex() }
+        lock.withLock { processJobLocked(job, ioScope) }
+    }
+
+    private suspend fun processJobLocked(job: DownloadJobEntity, ioScope: CoroutineScope) {
         var tempFile: File? = null
         try {
             // 1. Check cache/dedup first
@@ -48,44 +64,66 @@ class DownloadProcessor @Inject constructor(
             // 2. Check cached preview stream first, else resolve directly or search M4A -> MP4
             downloadDao.updateProgress(job.jobId, DownloadStatus.RESOLVING, 5)
             val cacheKeys = StreamUrlCache.buildKeys(job.spotifyTrackId, job.sourceUrl, job.artist, job.title)
-            val resolved = streamUrlCache.get(cacheKeys) ?: run {
-                val fresh = if (YouTubeAudioResolver.isYouTubeUrl(job.sourceUrl) &&
-                    !YouTubeAudioResolver.isYouTubePlaylistUrl(job.sourceUrl)
-                ) {
-                    youtubeResolver.resolveDirectVideoStream(job.sourceUrl, job.title)
-                } else {
-                    youtubeResolver.resolveBestAudioOrMp4Stream(
-                        title = job.title,
-                        artist = job.artist,
-                        expectedDurationMs = job.durationMs
-                    )
-                }
-                streamUrlCache.put(cacheKeys, fresh)
-                fresh
-            }
 
-            val ext = resolved.formatSuffix.ifBlank { "m4a" }
-            val currentTemp = File(context.cacheDir, "dl_${job.jobId}.$ext")
-            tempFile = currentTemp
-
-            // 3. Download stream to cache with throttled Room progress updates
-            downloadDao.updateProgress(job.jobId, DownloadStatus.DOWNLOADING, 10)
-            var lastSavedPct = 10
-            var lastUpdateMs = 0L
-
-            youtubeResolver.downloadStreamToFile(resolved.streamUrl, currentTemp) { pct ->
-                val mappedPct = 10 + (pct * 0.78f).toInt()
-                val now = System.currentTimeMillis()
-                if (mappedPct - lastSavedPct >= 5 || now - lastUpdateMs >= 450L || pct >= 99) {
-                    lastSavedPct = mappedPct
-                    lastUpdateMs = now
-                    ioScope.launch(Dispatchers.IO) {
-                        downloadDao.updateProgress(job.jobId, DownloadStatus.DOWNLOADING, mappedPct)
+            // 3. Download, retrying with a fresh link: links expire and connections drop mid-download
+            var currentTemp: File? = null
+            var resolved: YouTubeAudioResolver.ResolvedStream? = null
+            var ext = "m4a"
+            var attempt = 0
+            while (true) {
+                attempt++
+                val link = (if (attempt == 1) streamUrlCache.get(cacheKeys) else null) ?: run {
+                    val fresh = if (YouTubeAudioResolver.isYouTubeUrl(job.sourceUrl) &&
+                        !YouTubeAudioResolver.isYouTubePlaylistUrl(job.sourceUrl)
+                    ) {
+                        youtubeResolver.resolveDirectVideoStream(job.sourceUrl, job.title)
+                    } else {
+                        youtubeResolver.resolveBestAudioOrMp4Stream(
+                            title = job.title,
+                            artist = job.artist,
+                            expectedDurationMs = job.durationMs
+                        )
                     }
+                    streamUrlCache.put(cacheKeys, fresh)
+                    fresh
+                }
+                resolved = link
+                ext = link.formatSuffix.ifBlank { "m4a" }
+                val temp = File(context.cacheDir, "dl_${job.jobId}.$ext")
+                tempFile = temp
+                downloadDao.updateProgress(job.jobId, DownloadStatus.DOWNLOADING, 10)
+                // Throttled progress, safe across the downloader's threads
+                val lastSavedPct = AtomicInteger(10)
+                val lastUpdateMs = AtomicLong(0L)
+                try {
+                    youtubeResolver.downloadStreamToFile(link.streamUrl, temp) { pct ->
+                        val mappedPct = 10 + (pct * 0.78f).toInt()
+                        val now = System.currentTimeMillis()
+                        val prev = lastSavedPct.get()
+                        if ((mappedPct - prev >= 5 || now - lastUpdateMs.get() >= 450L || pct >= 99) &&
+                            lastSavedPct.compareAndSet(prev, mappedPct)
+                        ) {
+                            lastUpdateMs.set(now)
+                            ioScope.launch(Dispatchers.IO) { downloadDao.updateDownloadingProgress(job.jobId, mappedPct) }
+                        }
+                    }
+                    currentTemp = temp
+                    break
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    // The link probably expired or the connection dropped: forget it and try a fresh one
+                    streamUrlCache.remove(cacheKeys)
+                    temp.delete()
+                    if (attempt >= MAX_ATTEMPTS) throw e
+                    delay(RETRY_BACKOFF_MS * attempt)
                 }
             }
+            val downloaded = currentTemp!!
+            val resolvedLink = resolved!!
 
-            if (!currentTemp.exists() || currentTemp.length() < 10_000L) {
+            if (!downloaded.exists() || downloaded.length() < 10_000L) {
+                streamUrlCache.remove(cacheKeys)
                 throw IllegalStateException("Downloaded audio file is empty or corrupt.")
             }
 
@@ -99,7 +137,7 @@ class DownloadProcessor @Inject constructor(
             }
 
             audioTagger.embedMetadata(
-                audioFile = currentTemp,
+                audioFile = downloaded,
                 title = job.title,
                 artist = job.artist,
                 album = job.playlistName,
@@ -110,7 +148,7 @@ class DownloadProcessor @Inject constructor(
             // 5. Save M4A (Music/Audiofy) or MP4 fallback (Download/Audiofy) via Scoped Storage
             val safeFileBase = "${job.artist} - ${job.title}"
             val saved = mediaStoreWriter.saveTrackToAudiofyLibrary(
-                sourceTempFile = currentTemp,
+                sourceTempFile = downloaded,
                 playlistFolderName = job.playlistName,
                 fileNameWithoutExt = safeFileBase,
                 extension = ext,
@@ -147,7 +185,7 @@ class DownloadProcessor @Inject constructor(
                 source = if (isYouTubeImport) TrackSource.YOUTUBE_IMPORT else TrackSource.SPOTIFY_IMPORT,
                 dateAdded = System.currentTimeMillis(),
                 fileSizeBytes = saved.sizeBytes,
-                sourceUrl = resolved.sourceUrl.ifBlank {
+                sourceUrl = resolvedLink.sourceUrl.ifBlank {
                     job.sourceUrl.takeIf { YouTubeAudioResolver.isYouTubeUrl(it) }?.let(YouTubeAudioResolver::normalizeVideoUrl)
                 }
             )
@@ -169,6 +207,10 @@ class DownloadProcessor @Inject constructor(
             // resetInterruptedJobs() re-queues it on the next start instead of marking it FAILED.
             throw ce
         } catch (t: Throwable) {
+            // A later "Retry" must not reuse the link that just failed
+            runCatching {
+                streamUrlCache.remove(StreamUrlCache.buildKeys(job.spotifyTrackId, job.sourceUrl, job.artist, job.title))
+            }
             downloadDao.updateProgress(
                 jobId = job.jobId,
                 status = DownloadStatus.FAILED,
@@ -181,4 +223,12 @@ class DownloadProcessor @Inject constructor(
             }
         }
     }
+
+    private companion object {
+        const val MAX_ATTEMPTS = 3
+        const val RETRY_BACKOFF_MS = 2_000L
+        /** One lock per song ("title|artist"). */
+        val songLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    }
 }
+

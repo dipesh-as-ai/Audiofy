@@ -216,6 +216,14 @@ fun AudiofyRoot(
         Manifest.permission.READ_EXTERNAL_STORAGE
     }
 
+    // Android 8–9 save downloads to the public Music folder with the File API: that needs write access
+    val needsWritePermission = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P
+    val storagePermissions = if (needsWritePermission) {
+        arrayOf(audioPermission, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    } else {
+        arrayOf(audioPermission)
+    }
+
     var hasAudioPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
@@ -263,6 +271,11 @@ fun AudiofyRoot(
         }
         val missing = buildList {
             if (!hasAudioPermission) add(audioPermission)
+            if (needsWritePermission &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             ) {
@@ -349,6 +362,7 @@ fun AudiofyRoot(
     val exploreFeed by viewModel.exploreFeed.collectAsStateWithLifecycle()
     val exploreCategories by viewModel.exploreCategories.collectAsStateWithLifecycle()
     val homePlaylists by viewModel.homePlaylists.collectAsStateWithLifecycle()
+    val libraryArtists by viewModel.artists.collectAsStateWithLifecycle()
     val musicTaste by viewModel.musicTaste.collectAsStateWithLifecycle()
     val reduceEffectsSetting by viewModel.reduceEffects.collectAsStateWithLifecycle()
     val onlineSearchState by viewModel.onlineSearchState.collectAsStateWithLifecycle()
@@ -442,7 +456,8 @@ fun AudiofyRoot(
                             onDownloadPreview = viewModel::downloadCurrentPreview,
                             onAddToPlaylist = { tracksForPlaylistDialog = listOf(currentTrack) },
                             isLiked = likedSongs.contains(currentTrack),
-                            onToggleLike = { viewModel.toggleLiked(currentTrack) }
+                            onToggleLike = { viewModel.toggleLiked(currentTrack) },
+                            onSkipNext = viewModel::skipNext
                         )
                     }
 
@@ -477,7 +492,7 @@ fun AudiofyRoot(
                                 HomeScreen(
                                     hasStoragePermission = hasAudioPermission,
                                     onRequestStoragePermission = {
-                                        permissionLauncher.launch(arrayOf(audioPermission))
+                                        permissionLauncher.launch(storagePermissions)
                                     },
                                     isScanning = scanState.isScanning,
                                     onRescanStorage = viewModel::rescanStorage,
@@ -639,7 +654,9 @@ fun AudiofyRoot(
                                 },
                                 onOpenPlaylist = { navState.navigateInActiveTab(AppDestination.PlaylistDetail(it)) },
                                 onPlayPlaylist = { id, shuffle -> viewModel.playPlaylist(id, shuffle) },
-                                onPlayAllSongs = { shuffle -> viewModel.playQueue(allTracks, shuffle = shuffle) }
+                                onPlayAllSongs = { shuffle -> viewModel.playQueue(allTracks, shuffle = shuffle) },
+                                artists = libraryArtists,
+                                albums = albums
                             )
                         }
 
@@ -826,7 +843,19 @@ fun AudiofyRoot(
                 onDownloadRec = viewModel::downloadExploreHighlight,
                 onPlayTrack = viewModel::playTrack,
                 onNotInterested = viewModel::notInterestedInRecommendation,
-                songActions = songActions
+                songActions = songActions,
+                onRefetchLyrics = viewModel::refetchLyrics
+            )
+        }
+
+        // Messages ("Added to Liked Songs", "Sleep timer set") must show above the open player too
+        if (nowPlayingExpanded && playbackState.currentTrack != null) {
+            SnackbarHost(
+                snackbarHostState,
+                modifier = Modifier
+                    .align(androidx.compose.ui.Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(androidx.compose.ui.unit.Dp(16f))
             )
         }
 

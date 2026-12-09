@@ -1,5 +1,11 @@
 package com.audiofy.app.data.storage
 
+import android.os.Environment
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import androidx.core.content.ContextCompat
+import android.content.pm.PackageManager
+import android.Manifest
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
@@ -43,6 +49,10 @@ class LocalMediaScanner @Inject constructor(
     private val artworkRepairer: ArtworkRepairer
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** One scan at a time: overlapping scans raced each other and the downloader into duplicate tracks. */
+    private val scanMutex = Mutex()
+    /** Track id → scans in a row it was missing ([PrunePolicy]). */
+    private val missingStrikes by lazy { context.getSharedPreferences("audiofy_scanner_missing", Context.MODE_PRIVATE) }
     private var observerRegistered = false
     private var debounceJob: Job? = null
 
@@ -83,9 +93,18 @@ class LocalMediaScanner @Inject constructor(
         }
     }
 
-    suspend fun scanDeviceStorage(): Int = withContext(Dispatchers.IO) {
+    suspend fun scanDeviceStorage(): Int = withContext(Dispatchers.IO) { scanMutex.withLock { scanLocked() } }
+
+    private fun hasAudioPermission(): Boolean {
+        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_AUDIO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+        return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private suspend fun scanLocked(): Int {
         _scanState.value = _scanState.value.copy(isScanning = true)
-        try {
+        return try {
+            var queryRows = -1
             val settings = preferences.settings.value
             val minDurationMs = settings.minDurationSeconds * 1000L
             val existingTracks = trackDao.getAllOnce()
@@ -121,6 +140,7 @@ class LocalMediaScanner @Inject constructor(
                 selectionArgs,
                 "${MediaStore.Audio.Media.DATE_ADDED} DESC"
             )?.use { cursor ->
+                queryRows = cursor.count
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
                 val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
                 val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
@@ -232,14 +252,23 @@ class LocalMediaScanner @Inject constructor(
                 trackDao.upsertTracks(discovered)
             }
 
-            // Prune tracks whose backing file / MediaStore entry vanished
-            val staleIds = existingTracks
-                .filter { track ->
-                    track.trackId !in seenIds && !existsOnDevice(context.contentResolver, track)
-                }
-                .map { it.trackId }
-            if (staleIds.isNotEmpty()) {
-                trackDao.deleteTracksByIds(staleIds)
+            // Forget tracks whose file is gone, but only when this scan can be trusted, and only after
+            // they were missing several scans in a row: a deleted track also leaves every playlist and
+            // Liked Songs, so a revoked permission or an unmounted SD card must never cause that.
+            val canPrune = PrunePolicy.canPrune(
+                hasPermission = hasAudioPermission(),
+                storageMounted = Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED,
+                queryRows = queryRows,
+                knownLocalTracks = existingTracks.count { it.source == TrackSource.LOCAL_STORAGE }
+            )
+            val missing = if (!canPrune) emptySet() else existingTracks
+                .filter { track -> track.trackId !in seenIds && !existsOnDevice(context.contentResolver, track) }
+                .mapTo(HashSet()) { it.trackId }
+            val strikes = missingStrikes.all.mapNotNull { (k, v) -> (v as? Int)?.let { k to it } }.toMap()
+            val decision = PrunePolicy.decide(missing, strikes, canPrune)
+            missingStrikes.edit().clear().apply { decision.strikes.forEach { (id, n) -> putInt(id, n) } }.apply()
+            if (decision.delete.isNotEmpty()) {
+                trackDao.deleteTracksByIds(decision.delete.toList())
             }
 
             _scanState.value = ScanProgressState(
@@ -253,6 +282,9 @@ class LocalMediaScanner @Inject constructor(
         } catch (_: SecurityException) {
             _scanState.value = _scanState.value.copy(isScanning = false)
             0
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            _scanState.value = _scanState.value.copy(isScanning = false)
+            throw c
         } catch (_: Exception) {
             _scanState.value = _scanState.value.copy(isScanning = false)
             0
@@ -297,9 +329,41 @@ class LocalMediaScanner @Inject constructor(
         if (track.filePath.startsWith("/") && File(track.filePath).exists()) {
             return true
         }
-        return runCatching {
+        return try {
             val uri = Uri.parse(track.contentUri)
             resolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
-        }.getOrDefault(false)
+        } catch (_: SecurityException) {
+            true // no access is not the same as gone
+        } catch (_: java.io.FileNotFoundException) {
+            false
+        } catch (_: Exception) {
+            true // unsure: keep it
+        }
+    }
+}
+
+/**
+ * When the scanner may forget tracks whose files are gone (pure, unit-tested).
+ * Deleting a track also removes it from every playlist and Liked Songs, so this is deliberately careful.
+ */
+object PrunePolicy {
+    /** Missing this many scans in a row before a track is forgotten. */
+    const val STRIKES_TO_DELETE = 3
+
+    data class Decision(val delete: Set<String>, val strikes: Map<String, Int>)
+
+    /**
+     * A scan is trusted only with audio permission, storage mounted, and a real answer from MediaStore:
+     * zero rows while the library holds on-device songs looks like a revoked permission, not an empty phone.
+     */
+    fun canPrune(hasPermission: Boolean, storageMounted: Boolean, queryRows: Int, knownLocalTracks: Int): Boolean =
+        hasPermission && storageMounted && queryRows >= 0 && !(queryRows == 0 && knownLocalTracks > 0)
+
+    /** Counts another miss for each missing track; forgets tracks missing [STRIKES_TO_DELETE] scans in a row. */
+    fun decide(missing: Set<String>, previousStrikes: Map<String, Int>, canPrune: Boolean): Decision {
+        if (!canPrune) return Decision(emptySet(), previousStrikes) // an untrusted scan changes nothing
+        val strikes = missing.associateWith { (previousStrikes[it] ?: 0) + 1 }
+        val delete = strikes.filterValues { it >= STRIKES_TO_DELETE }.keys
+        return Decision(delete, strikes - delete)
     }
 }

@@ -180,7 +180,7 @@ object AudiofyPalettes {
 
     /** Dark green first, black second: green background, black cards and buttons. */
     val SolidForest = solid(
-        "solid_forest", "Forest", light = false,
+        "solid_forest", "Forest Solid", light = false,
         bg = Color(0xFF0B3D22), surface = Color(0xFF050806), surfaceElevated = Color(0xFF0A120D),
         card = Color(0xFF050806), border = Color(0xFF1F5A38), rim = Color(0xFF1F5A38),
         accent = Color(0xFF4ADE80), accentSoft = Color(0xFF86EFAC), accentDeep = Color(0xFF0B3D22),
@@ -191,7 +191,7 @@ object AudiofyPalettes {
 
     /** White first, jet black second: white background, solid black buttons, black outlines. */
     val SolidMidnight = solid(
-        "solid_midnight", "Midnight", light = true,
+        "solid_midnight", "Mono Light", light = true,
         bg = Color(0xFFFFFFFF), surface = Color(0xFFFFFFFF), surfaceElevated = Color(0xFFF2F2F2),
         card = Color(0xFFFFFFFF), border = Color(0xFF000000), rim = Color(0xFF000000),
         accent = Color(0xFF000000), accentSoft = Color(0xFF262626), accentDeep = Color(0xFFEDEDED),

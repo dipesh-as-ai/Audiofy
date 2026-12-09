@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -453,7 +454,8 @@ fun MiniPlayerBar(
     onAddToPlaylist: () -> Unit = {},
     modifier: Modifier = Modifier,
     isLiked: Boolean = false,
-    onToggleLike: (() -> Unit)? = null
+    onToggleLike: (() -> Unit)? = null,
+    onSkipNext: (() -> Unit)? = null
 ) {
     val palette = LocalAudiofyPalette.current
     val effects = LocalEffects.current
@@ -555,6 +557,11 @@ fun MiniPlayerBar(
                     )
                 }
             }
+            if (onSkipNext != null) {
+                IconButton(onClick = onSkipNext) {
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = TextPrimary, modifier = Modifier.size(30.dp))
+                }
+            }
         }
     }
 }
@@ -587,7 +594,8 @@ private fun MiniProgressLine(positionMsFlow: StateFlow<Long>, durationMsFlow: St
     val durationMs by durationMsFlow.collectAsStateWithLifecycle()
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     val palette = LocalAudiofyPalette.current
-    val line = if (palette.isLight) Color.White else Color.White
+    // Light themes: the accent (white was invisible on white glass); dark themes: white
+    val line = if (palette.isLight) palette.accent else Color.White
     val glow = LocalEffects.current.glow
     Canvas(
         Modifier

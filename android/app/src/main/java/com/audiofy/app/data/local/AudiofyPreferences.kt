@@ -178,7 +178,8 @@ class AudiofyPreferences @Inject constructor(
         private const val KEY_UPDATE_DISMISSED = "update_dismissed_version"
         private const val KEY_REDUCE_EFFECTS = "reduce_effects"
         private const val KEY_TASTE = "music_taste"
-        private const val KEY_TASTE_ONBOARDING_DONE = "taste_onboarding_v1"
+        /** v2 (2.4.3): languages only; everyone is asked once more. */
+        private const val KEY_TASTE_ONBOARDING_DONE = "taste_onboarding_v2"
         private const val KEY_RECENT_SEARCHES = "recent_searches"
         private const val KEY_SEARCH_ARTISTS = "search_picked_artists"
         private const val MAX_RECENT_SEARCHES = 30

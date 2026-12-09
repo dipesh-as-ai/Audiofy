@@ -119,4 +119,65 @@ class RadioPickerTest {
         val picked = ExploreFeedPicker.pick(c, emptySet(), emptySet(), OwnedSongs(emptySet(), emptySet()), emptySet(), 15)
         assertEquals(1, picked.size)
     }
+
+    // ---- 2.4.3: language, same song by another uploader, songs heard lately ----
+
+    private val hindiOnly = setOf(com.audiofy.app.data.recs.TasteLanguage.HINDI)
+
+    @Test
+    fun `up next keeps to your languages, unclear songs follow the song you started`() {
+        val picked = RadioPicker.pick(
+            listOf(cand(1, "Blinding Lights", "The Weeknd"), cand(2, "Kesariya", "Arijit Singh"), cand(3, "Xyzzy", "New Singer")),
+            emptyList(), emptyList(), emptySet(), 10,
+            allowed = hindiOnly, context = SongCategory.HINDI
+        )
+        assertEquals(listOf("Kesariya", "Xyzzy"), picked.map { it.title })
+    }
+
+    @Test
+    fun `after an English song you chose, English songs may follow too`() {
+        val allowed = com.audiofy.app.data.recs.LanguageRule.allowed(hindiOnly, com.audiofy.app.data.recs.TasteLanguage.INTERNATIONAL)
+        val picked = RadioPicker.pick(
+            listOf(cand(1, "Blinding Lights", "The Weeknd"), cand(2, "Dynamite", "BTS"), cand(3, "Kesariya", "Arijit Singh")),
+            emptyList(), emptyList(), emptySet(), 10,
+            allowed = allowed, context = SongCategory.ENGLISH
+        )
+        assertEquals(listOf("Blinding Lights", "Kesariya"), picked.map { it.title })
+    }
+
+    @Test
+    fun `the same song by another uploader is not queued twice`() {
+        val queue = listOf(StreamTracks.fromVideo(vid(1), "Kesariya", "Arijit Singh", "", 0))
+        val picked = RadioPicker.pick(
+            listOf(cand(2, "Kesariya (From \"Brahmastra\")", "Pritam, Arijit Singh"), cand(3, "Apna Bana Le", "Arijit Singh")),
+            queue, emptyList(), emptySet(), 10
+        )
+        assertEquals(listOf("Apna Bana Le"), picked.map { it.title })
+    }
+
+    @Test
+    fun `songs heard lately are skipped unless there is little else`() {
+        val many = (1..8).map { cand(it, "Song $it", "Artist $it") }
+        val heard = com.audiofy.app.data.finder.SongVariants.songKeys("Song 1", "Artist 1")
+        assertFalse(RadioPicker.pick(many, emptyList(), emptyList(), emptySet(), 10, recentlyHeard = heard).any { it.title == "Song 1" })
+        val few = listOf(cand(1, "Song 1", "Artist 1"), cand(2, "Song 2", "Artist 2"))
+        assertTrue(RadioPicker.pick(few, emptyList(), emptyList(), emptySet(), 10, recentlyHeard = heard).any { it.title == "Song 1" })
+    }
+
+    @Test
+    fun `an artist turned down three times never comes up in the radio`() {
+        val no = (1..3).map { RecKeys.songKey("Old $it", "Loud Artist") }.toSet()
+        val picked = RadioPicker.pick(
+            listOf(cand(1, "New Song", "Loud Artist"), cand(2, "Kesariya", "Arijit Singh")),
+            emptyList(), emptyList(), no, 10
+        )
+        assertEquals(listOf("Kesariya"), picked.map { it.title })
+    }
+
+    @Test
+    fun `a different song with the same name by another artist is not a duplicate`() {
+        val queue = listOf(StreamTracks.fromVideo(vid(1), "Stay", "Justin Bieber", "", 0))
+        val picked = RadioPicker.pick(listOf(cand(2, "Stay", "Rihanna"), cand(3, "Stay (Official Video)", "Justin Bieber")), queue, emptyList(), emptySet(), 10)
+        assertEquals(listOf("Rihanna"), picked.map { it.artist })
+    }
 }

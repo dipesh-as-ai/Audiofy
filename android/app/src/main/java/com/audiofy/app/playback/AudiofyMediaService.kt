@@ -64,6 +64,9 @@ class AudiofyMediaService : MediaLibraryService() {
     @Inject
     lateinit var radioQueue: RadioQueue
 
+    @Inject
+    lateinit var streamCache: StreamCache
+
     private var player: ExoPlayer? = null
     private var mediaLibrarySession: MediaLibrarySession? = null
 
@@ -85,13 +88,15 @@ class AudiofyMediaService : MediaLibraryService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        // Streamed songs carry an audiofy-stream:// link that is resolved when the player opens it
-        val dataSourceFactory = ResolvingDataSource.Factory(DefaultDataSource.Factory(this), streamResolver.dataSourceResolver())
+        // Streamed songs carry an audiofy-stream:// link, resolved when the player opens it; their audio
+        // is kept in a disk cache so replays and seeks don't download again
+        val dataSourceFactory = streamCache.dataSourceFactory()
         val exoPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(dataSourceFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
+            // Keeps Wi-Fi awake too while streaming with the screen off
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
         exoPlayer.addListener(object : Player.Listener {

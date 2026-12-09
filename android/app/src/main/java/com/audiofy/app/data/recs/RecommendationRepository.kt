@@ -29,6 +29,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import javax.inject.Inject
@@ -43,7 +45,9 @@ data class RecommendationsState(
     /** Favourite artists (display names, best first); feeds Search → Popular Artists. */
     val topArtists: List<String> = emptyList(),
     /** The kinds of music the user listens to, biggest first (Hindi, English, Phonk …). */
-    val categories: List<SongCategory> = emptyList()
+    val categories: List<SongCategory> = emptyList(),
+    /** The ones with a big share of the listening: allowed in suggestions even if not picked. */
+    val mainCategories: List<SongCategory> = emptyList()
 )
 
 /**
@@ -73,8 +77,15 @@ class RecommendationRepository @Inject constructor(
         /** Refresh count: moves the seeds and category searches along each time. */
         val round: Int = 0,
         /** Song key → when it was on screen before a refresh (those sink to the end of the rows). */
-        val shown: Map<String, Long> = emptyMap()
+        val shown: Map<String, Long> = emptyMap(),
+        /** Cache format: below [CACHE_VERSION] the stored categories came from the old guesser and are recomputed. */
+        val version: Int = 0
     )
+
+    /** Which language each artist sings in, learned from every song seen ([ArtistLanguageLearner]). */
+    private var learner = ArtistLanguageLearner()
+    private val languagesFile: File get() = File(context.filesDir, "artist_languages.json")
+    private val languagesSerializer = MapSerializer(String.serializer(), MapSerializer(String.serializer(), String.serializer()))
 
     /** The song playing (or paused) now: Explore's first row is built from it. */
     @Volatile private var nowPlaying: Seed? = null
@@ -134,10 +145,34 @@ class RecommendationRepository @Inject constructor(
         scope.launch { update(fetch = false, force = false) }
     }
 
-    private suspend fun update(fetch: Boolean, force: Boolean, newRound: Boolean = false) = mutex.withLock {
+    /**
+     * One refresh. A failure (no network, a database hiccup) keeps the rows already on screen and
+     * never leaves the spinner stuck: these run in app-lifetime scopes where an uncaught error would
+     * crash the app.
+     */
+    private suspend fun update(fetch: Boolean, force: Boolean, newRound: Boolean = false) {
+        try {
+            updateUnsafe(fetch, force, newRound)
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // keep what is shown; the next listen or refresh tries again
+        } finally {
+            if (_state.value.isRefreshing) _state.update { it.copy(isRefreshing = false) }
+        }
+    }
+
+    private suspend fun updateUnsafe(fetch: Boolean, force: Boolean, newRound: Boolean) = mutex.withLock {
         withContext(Dispatchers.IO) {
             if (!cacheLoaded) {
                 cache = runCatching { json.decodeFromString(Cache.serializer(), cacheFile.readText()) }.getOrDefault(Cache())
+                if (cache.version < CACHE_VERSION) {
+                    // Categories from before 2.4.3 called everything unclear "English": work them out again
+                    cache = cache.copy(candidates = cache.candidates.map { it.copy(category = null) }, version = CACHE_VERSION)
+                }
+                learner = runCatching { ArtistLanguageLearner(json.decodeFromString(languagesSerializer, languagesFile.readText())) }
+                    .getOrDefault(ArtistLanguageLearner())
+                SongCategories.learned = learner.learned()
                 cacheLoaded = true
             }
             if (newRound) {
@@ -169,10 +204,6 @@ class RecommendationRepository @Inject constructor(
             val wantedArtists = (profile.topArtists.take(MAX_ARTISTS) + taste.artists.take(MAX_ARTISTS))
                 .distinctBy { RecKeys.primaryArtistKey(it) }
             val artistsToFetch = wantedArtists.filter { stale(RecCandidate.artistSourceKey(it)) }
-            // One search per picked genre, a different one each refresh ("hip hop hits", "rap songs" …)
-            val genresToFetch = profile.chosenGenres.take(MAX_GENRES).mapNotNull { g ->
-                g.songQueries.takeIf { it.isNotEmpty() }?.let { q -> g to q[cache.round.mod(q.size)] }
-            }.filter { (g, q) -> stale(RecCandidate.genreSourceKey(g, q)) }
             // "New songs for you": the latest uploads of your top artists
             val newArtists = (profile.topArtists + taste.artists).distinctBy { RecKeys.primaryArtistKey(it) }
                 .take(MAX_NEW_ARTISTS).filter { stale(RecCandidate.newSourceKey(it)) }
@@ -180,9 +211,9 @@ class RecommendationRepository @Inject constructor(
             val searchesToFetch = profile.categories.mapNotNull { cat ->
                 cat.searches.takeIf { it.isNotEmpty() }?.let { q -> cat to q[cache.round.mod(q.size)] }
             }.filter { (cat, q) -> stale(RecCandidate.categorySourceKey(cat, q)) }
-            if (seedsToFetch.isEmpty() && artistsToFetch.isEmpty() && searchesToFetch.isEmpty() &&
-                genresToFetch.isEmpty() && newArtists.isEmpty()
-            ) return@withContext
+            if (seedsToFetch.isEmpty() && artistsToFetch.isEmpty() && searchesToFetch.isEmpty() && newArtists.isEmpty()) {
+                return@withContext
+            }
 
             lastNetworkAt = now
             _state.update { it.copy(isRefreshing = true) }
@@ -210,12 +241,6 @@ class RecommendationRepository @Inject constructor(
                 val key = RecCandidate.artistSourceKey(artist)
                 fetched[key] = topSongsFor(artist, key, profile.categoryOfArtist(artist))
             }
-            for ((genre, query) in genresToFetch) {
-                if (budget <= 0) break
-                budget--
-                val key = RecCandidate.genreSourceKey(genre, query)
-                fetched[key] = genreSongs(query, key)
-            }
             for (artist in newArtists) {
                 if (budget <= 0) break
                 budget--
@@ -233,7 +258,8 @@ class RecommendationRepository @Inject constructor(
                 candidates = (fetched.values.flatten() + kept).take(MAX_POOL),
                 fetchedAt = cache.fetchedAt.filterKeys(keep) + fetched.keys.associateWith { now }
             )
-            runCatching { cacheFile.writeText(json.encodeToString(Cache.serializer(), cache)) }
+            writeAtomically(cacheFile, json.encodeToString(Cache.serializer(), cache))
+            learnLanguages(fetched.values.flatten().map { it.title to it.artist })
 
             profile = buildProfile()
             plan = SeedPlan.of(profile, nowPlaying, cache.round)
@@ -250,10 +276,30 @@ class RecommendationRepository @Inject constructor(
         }
     }
 
+    /** Writes a whole file or nothing: a crash mid-write can't corrupt (and so wipe) what was saved. */
+    private fun writeAtomically(file: File, text: String) {
+        val atomic = android.util.AtomicFile(file)
+        val out = runCatching { atomic.startWrite() }.getOrNull() ?: return
+        runCatching {
+            out.write(text.toByteArray())
+            atomic.finishWrite(out)
+        }.onFailure { atomic.failWrite(out) }
+    }
+
+    /** Learns artists' languages from these songs and puts the result to use everywhere. */
+    private fun learnLanguages(songs: List<Pair<String, String>>) {
+        var changed = false
+        songs.forEach { (title, artist) -> if (learner.observe(title, artist)) changed = true }
+        if (!changed) return
+        SongCategories.learned = learner.learned()
+        writeAtomically(languagesFile, json.encodeToString(languagesSerializer, learner.snapshot()))
+    }
+
     private suspend fun buildProfile(): TasteProfile {
         val now = System.currentTimeMillis()
         val events = repository.recentListens(now - PROFILE_WINDOW_MS)
         val library = repository.allTracks.first()
+        learnLanguages(events.map { it.title to it.artist } + library.map { it.title to it.artist })
         val inPlaylists = runCatching { repository.userPlaylistTrackIds() }.getOrDefault(emptyList())
         val liked = runCatching { repository.likedTracks.first() }.getOrDefault(emptyList())
         val taste = preferences.taste.value
@@ -262,8 +308,7 @@ class RecommendationRepository @Inject constructor(
             notInterestedKeys = preferences.notInterestedKeys,
             searchPickedArtists = preferences.searchPickedArtists,
             chosenArtists = taste.artists,
-            chosenLanguages = taste.languages,
-            chosenGenres = taste.genres
+            chosenLanguages = taste.languages
         )
         return TasteProfile.build(events, library, inPlaylists, now, signals)
     }
@@ -280,16 +325,25 @@ class RecommendationRepository @Inject constructor(
             excludeSongKeys = ownedKeys + preferences.notInterestedKeys + listOfNotNull(nowPlaying?.songKey),
             excludeVideoIds = ownedVideoIds + listOfNotNull(nowPlaying?.videoId),
             shownBefore = cache.shown.filterValues { now - it < SHOWN_TTL_MS }.keys,
-            sourceCategories = plan.all.associate { it.songKey to it.category }
+            sourceCategories = plan.all.associate { it.songKey to it.category },
+            // Only songs in your languages; songs like the one playing (or just played) may share its language
+            allowed = LanguageRule.allowed(preferences.taste.value.tasteLanguages, listened = mainLanguages(profile)),
+            seedLanguages = listOfNotNull(plan.nowPlaying, plan.previous)
+                .mapNotNull { s -> TasteLanguage.of(s.category)?.let { s.songKey to it } }.toMap()
         )
         val rows = if (profile.isColdStart) emptyList() else RecommendationRanker.buildRows(scored, profile, plan)
         _state.update {
             it.copy(
                 rows = rows, isColdStart = profile.isColdStart, hasLoaded = true,
-                topArtists = profile.topArtists, categories = profile.categories
+                topArtists = profile.topArtists, categories = profile.categories,
+                mainCategories = mainLanguages(profile)
             )
         }
     }
+
+    /** Languages with a big share of the listening: they count as yours even if not picked. */
+    private fun mainLanguages(profile: TasteProfile): List<SongCategory> =
+        profile.categories.filter { profile.categoryShare(it) >= LanguageRule.MAIN_LANGUAGE_SHARE }
 
     /** Category of a suggestion: its own clear signs, else the category of the song it came from. */
     private fun categoryName(title: String, artist: String, context: SongCategory?): String =
@@ -335,15 +389,6 @@ class RecommendationRepository @Inject constructor(
             }
     }
 
-    /** Songs for a genre picked in the taste picker (YouTube Music catalog songs, junk left out). */
-    private suspend fun genreSongs(query: String, sourceKey: String): List<RecCandidate> =
-        youtube.searchSongs(query, limit = PER_SOURCE)
-            .filter { SongQuality.junkReason(it.title, it.subtitle, it.durationMs, it.isShort) == null }
-            .mapIndexedNotNull { i, item ->
-                val id = ListenRules.videoIdFor(item.id, item.sourceUrl) ?: return@mapIndexedNotNull null
-                item.toRecCandidate(id, RecCandidate.GENRE, sourceKey, i, categoryName(item.title, item.subtitle, null))
-            }
-
     /**
      * An artist's recent uploads for "New songs for you": credited to that artist, uploaded in the
      * last [NEW_SONG_WINDOW_MS], not junk, from a trustworthy-looking channel. Newest first.
@@ -370,8 +415,8 @@ class RecommendationRepository @Inject constructor(
         /** Max network requests per refresh (song radios + artist searches + id lookups). */
         const val REQUEST_BUDGET = 32
         const val MAX_ARTISTS = 3
-        const val MAX_GENRES = 3
         const val MAX_NEW_ARTISTS = 6
+        const val CACHE_VERSION = 2
         const val PER_SOURCE = 50
         const val MAX_POOL = 2_000
         /** Sources from earlier refreshes stay this long (more variety without new requests). */

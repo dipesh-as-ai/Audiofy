@@ -3,6 +3,9 @@ package com.audiofy.app.playback
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
@@ -88,6 +91,39 @@ class PlaybackController @Inject constructor(
     private var pendingPlayRequest: PendingPlay? = null
     /** Streams that already got their one automatic retry after an error. */
     private val retriedStreams = HashSet<String>()
+    /** A stream failed while offline: play it again once the network is back. */
+    @Volatile private var waitingForNetwork = false
+    private var networkCallbackRegistered = false
+
+    private fun isOnline(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /** Resumes a stream that failed offline as soon as a network is available again. */
+    private fun watchNetwork() {
+        if (networkCallbackRegistered) return
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (!waitingForNetwork) return
+                    scope.launch {
+                        if (!waitingForNetwork) return@launch
+                        waitingForNetwork = false
+                        retriedStreams.clear()
+                        _uiState.value.currentTrack?.let { streamResolver.invalidate(it.contentUri) }
+                        liveController()?.let { mc ->
+                            mc.prepare()
+                            mc.play()
+                        }
+                    }
+                }
+            })
+            networkCallbackRegistered = true
+        }
+    }
     // Declared before init{} so its initializer can't reset the flag after connectToService() sets it
     private var isConnecting = false
 
@@ -144,7 +180,7 @@ class PlaybackController @Inject constructor(
                     val mc = future.get()
                     controller = mc
                     attachPlayerListener(mc)
-                    startPositionTicker()
+                    if (mc.isPlaying) startPositionTicker()
                     if (mc.mediaItemCount > 0) {
                         syncStateFromExistingPlayer(mc)
                     } else if (pendingPlayRequest == null) {
@@ -204,6 +240,11 @@ class PlaybackController @Inject constructor(
         mc.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _uiState.update { it.copy(isPlaying = isPlaying) }
+                // The ticker runs only while music plays (it restarts here after a swipe-away too)
+                if (isPlaying) {
+                    waitingForNetwork = false
+                    startPositionTicker()
+                }
                 if (!isPlaying && mc.mediaItemCount > 0) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
                     _positionMs.value = pos
@@ -215,6 +256,7 @@ class PlaybackController @Inject constructor(
                 retriedStreams.clear()
                 syncCurrentIndexFromPlayer(mc)
                 markLoading(mc.playbackState)
+                prefetchNext(mc)
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -238,7 +280,26 @@ class PlaybackController @Inject constructor(
             override fun onPlayerError(error: PlaybackException) {
                 val track = _uiState.value.currentTrack
                 _uiState.update { it.copy(isPlaying = false, isResolvingPreview = false) }
-                if (track == null || !StreamTracks.isStream(track)) return
+                if (track == null) return
+                if (!StreamTracks.isStream(track)) {
+                    // A file that was moved or deleted: say so and go on with the next song
+                    if (mc.hasNextMediaItem()) {
+                        _messages.tryEmit("Couldn't play \"${track.title}\" (the file may have moved), playing the next song")
+                        mc.seekToNextMediaItem()
+                        mc.prepare()
+                        mc.play()
+                    } else {
+                        _messages.tryEmit("Couldn't play \"${track.title}\". The file may have moved or been deleted.")
+                    }
+                    return
+                }
+                // Offline: skipping would only fail song after song. Wait, and carry on when the network is back.
+                if (!isOnline()) {
+                    waitingForNetwork = true
+                    watchNetwork()
+                    _messages.tryEmit("You're offline. \"${track.title}\" will play when you're back online.")
+                    return
+                }
                 // Streams: the link may have expired. Fetch a fresh one once, then move on.
                 streamResolver.invalidate(track.contentUri)
                 if (retriedStreams.add(track.trackId)) {
@@ -256,18 +317,27 @@ class PlaybackController @Inject constructor(
         })
     }
 
+    /** Looks up the next streamed song's audio now, so it starts without a wait. */
+    private fun prefetchNext(mc: MediaController) {
+        val next = mc.nextMediaItemIndex.takeIf { it != androidx.media3.common.C.INDEX_UNSET } ?: return
+        streamResolver.prefetch(_uiState.value.queue.getOrNull(next)?.contentUri)
+    }
+
     private fun markLoading(playbackState: Int) {
         val loading = playbackState == Player.STATE_BUFFERING && StreamTracks.isStream(_uiState.value.currentTrack)
         if (loading != _uiState.value.isResolvingPreview) _uiState.update { it.copy(isResolvingPreview = loading) }
     }
 
+    /** Position updates and listen timing while music plays; stops by itself when playback stops. */
     private fun startPositionTicker() {
-        positionJob?.cancel()
+        if (positionJob?.isActive == true) return
         positionJob = scope.launch {
             while (true) {
                 val mc = controller
-                listenTracker.tick(isPlaying = mc?.isPlaying == true)
-                if (mc != null && mc.isPlaying) {
+                val playing = mc?.isPlaying == true
+                listenTracker.tick(isPlaying = playing)
+                if (!playing) break // onIsPlayingChanged(true) starts it again
+                if (mc != null) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
                     _positionMs.value = pos
                     val trackDur = _uiState.value.currentTrack?.durationMs ?: 0L
@@ -571,7 +641,7 @@ class PlaybackController @Inject constructor(
     }
 
     fun onTaskRemovedStopPlayback() {
-        positionJob?.cancel()
+        // The ticker stops on its own once playback stops, and starts again with the next play
         sleepTimerJob?.cancel()
         _uiState.update { it.copy(isPlaying = false, sleepTimerRemainingMs = null) }
     }
