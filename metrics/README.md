@@ -1,10 +1,10 @@
 # Audiofy growth metrics
 
-Updated 2026-12-31 by `scripts/metrics.py` (runs daily via GitHub Actions).
+Updated 2027-01-01 by `scripts/metrics.py` (runs daily via GitHub Actions).
 
 | Metric | Now | 7 days | 30 days |
 |---|---|---|---|
-| APK downloads (all releases) | 117 | +7 | +64 |
+| APK downloads (all releases) | 120 | +9 | +67 |
 | Stars | 0 | n/a | n/a |
 | Repo views (last 14 days) | 2 | | |
 | Unique visitors (last 14 days) | 1 | | |
@@ -13,7 +13,7 @@ Updated 2026-12-31 by `scripts/metrics.py` (runs daily via GitHub Actions).
 
 | Release | APK downloads |
 |---|---|
-| v2.4.4 | 23 |
+| v2.4.4 | 26 |
 | v2.4.3 | 3 |
 | v2.4.2 | 3 |
 | v2.4.1 | 1 |
